@@ -1,0 +1,6 @@
+{
+  "name": "LUXORA — Online Ordering & Shopping Management System",
+  "description": "Premium full-stack e-commerce storefront with SQLite persistence, customer authentication, cart, checkout, order tracking, and college project documentation. Developed by Javeria Noor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,102 @@
+{
+  "entities": {
+    "UserLocation": {
+      "title": "Consented Customer Location",
+      "description": "One-time GPS coordinates saved strictly after explicit customer consent via the Use My Current Location button.",
+      "type": "object",
+      "properties": {
+        "latitude": { "type": "number", "description": "Latitude (-90 to 90)." },
+        "longitude": { "type": "number", "description": "Longitude (-180 to 180)." },
+        "accuracy": { "type": "number", "description": "Optional horizontal accuracy in meters." },
+        "capturedAt": { "type": "string", "format": "date-time", "description": "ISO timestamp when customer shared location." },
+        "consentGiven": { "type": "boolean", "enum": [true], "description": "Must be true before storing location." },
+        "label": { "type": "string", "maxLength": 200, "description": "Optional reverse-geocoded display label." }
+      },
+      "required": ["latitude", "longitude", "capturedAt", "consentGiven"]
+    },
+    "UserProfile": {
+      "title": "Customer User Profile",
+      "description": "Private customer profile stored in Firestore. Users can only read their own document and update non-financial contact/delivery fields. earnings, balance, and role are strictly immutable from client SDKs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "phone": { "type": "string", "maxLength": 28 },
+        "country": { "type": "string", "maxLength": 80 },
+        "countryCode": { "type": "string", "maxLength": 10 },
+        "dialCode": { "type": "string", "maxLength": 10 },
+        "state": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "postalCode": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 300 },
+        "location": { "$ref": "#/entities/UserLocation", "nullable": true },
+        "role": { "type": "string", "enum": ["customer"] },
+        "earnings": { "type": "number" },
+        "balance": { "type": "number" },
+        "provider": { "type": "string", "enum": ["google"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "photoURL", "phone", "role", "earnings", "balance", "provider", "createdAt", "updatedAt"]
+    },
+    "CustomerOrder": {
+      "title": "Customer Order",
+      "description": "International customer order stored in Firestore for Google-authenticated shoppers and shared with the separate Admin APK. Customers can read only their own orders, create orders starting at 'Order Placed', and cancel only before shipping.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "order_number": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "customer_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 4, "maxLength": 28 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "country": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "country_code": { "type": "string", "minLength": 2, "maxLength": 10 },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 8 },
+        "street": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "state": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "pin_code": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "location": { "$ref": "#/entities/UserLocation", "nullable": true },
+        "notes": { "type": "string", "maxLength": 300 },
+        "payment_method": { "type": "string", "maxLength": 20 },
+        "payment_status": { "type": "string", "maxLength": 40 },
+        "subtotal": { "type": "number" },
+        "product_savings": { "type": "number" },
+        "coupon_code": { "type": "string", "nullable": true, "maxLength": 30 },
+        "coupon_discount": { "type": "number" },
+        "delivery_charge": { "type": "number" },
+        "total_amount": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["Order Placed", "Confirmed", "Processing", "Shipped", "Out for Delivery", "Delivered", "Cancelled"]
+        },
+        "estimated_delivery": { "type": "string", "maxLength": 60 },
+        "items": { "type": "array", "maxItems": 50 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "order_number", "customer_name", "phone", "email",
+        "country", "country_code", "currency",
+        "street", "city", "state", "pin_code",
+        "payment_method", "payment_status",
+        "subtotal", "product_savings", "coupon_discount",
+        "delivery_charge", "total_amount",
+        "status", "estimated_delivery", "items",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private customer profile document keyed by Firebase Auth UID. Restricted strictly to the owning verified user; financial fields cannot be modified by clients."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/CustomerOrder" },
+      "description": "Customer order documents scoped to owning verified user. Cancel-only updates allowed prior to shipping."
+    }
+  }
+}

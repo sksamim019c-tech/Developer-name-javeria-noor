@@ -1,0 +1,227 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net — default deny everything unless explicitly allowed below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Reusable Hardened Primitives ----------
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidLocation(loc) {
+      return loc == null || (
+        loc is map
+        && loc.keys().hasAll(['latitude', 'longitude', 'capturedAt', 'consentGiven'])
+        && loc.keys().hasOnly(['latitude', 'longitude', 'accuracy', 'capturedAt', 'consentGiven', 'label'])
+        && loc.latitude is number && loc.latitude >= -90 && loc.latitude <= 90
+        && loc.longitude is number && loc.longitude >= -180 && loc.longitude <= 180
+        && loc.capturedAt is string && loc.capturedAt.size() <= 60
+        && loc.consentGiven == true
+        && (!('accuracy' in loc) || (loc.accuracy is number && loc.accuracy >= 0 && loc.accuracy <= 100000))
+        && (!('label' in loc) || (loc.label is string && loc.label.size() <= 200))
+      );
+    }
+
+    // Strict validation blueprint synced with firebase-blueprint.json
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'name', 'email', 'photoURL', 'phone',
+          'role', 'earnings', 'balance', 'provider',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'name', 'email', 'photoURL', 'phone',
+          'country', 'countryCode', 'dialCode', 'state',
+          'city', 'postalCode', 'address', 'location',
+          'role', 'earnings', 'balance', 'provider',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 120
+        && data.email == request.auth.token.email
+        && data.photoURL is string
+        && data.photoURL.size() <= 500
+        && data.phone is string
+        && data.phone.size() <= 28
+        && isValidOptionalString(data, 'country', 80)
+        && isValidOptionalString(data, 'countryCode', 10)
+        && isValidOptionalString(data, 'dialCode', 10)
+        && isValidOptionalString(data, 'state', 80)
+        && isValidOptionalString(data, 'city', 80)
+        && isValidOptionalString(data, 'postalCode', 20)
+        && isValidOptionalString(data, 'address', 300)
+        && (!('location' in data) || isValidLocation(data.location))
+        && data.role == 'customer'
+        && data.earnings is number
+        && data.earnings >= 0
+        && data.balance is number
+        && data.balance >= 0
+        && data.provider == 'google'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'userId', 'order_number', 'customer_name', 'phone', 'email',
+          'country', 'country_code', 'currency',
+          'street', 'city', 'state', 'pin_code',
+          'payment_method', 'payment_status',
+          'subtotal', 'product_savings', 'coupon_discount',
+          'delivery_charge', 'total_amount',
+          'status', 'estimated_delivery', 'items',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'order_number', 'customer_name', 'phone', 'email',
+          'country', 'country_code', 'currency',
+          'street', 'city', 'state', 'pin_code',
+          'location', 'notes',
+          'payment_method', 'payment_status',
+          'subtotal', 'product_savings', 'coupon_code', 'coupon_discount',
+          'delivery_charge', 'total_amount',
+          'status', 'estimated_delivery', 'items',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId)
+        && data.order_number is string && data.order_number.size() >= 3 && data.order_number.size() <= 40
+        && data.customer_name is string && data.customer_name.size() >= 1 && data.customer_name.size() <= 80
+        && data.phone is string && data.phone.size() >= 4 && data.phone.size() <= 28
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 80
+        && data.country_code is string && data.country_code.size() >= 2 && data.country_code.size() <= 10
+        && data.country_code != 'OTHER'
+        && data.currency is string && data.currency.size() >= 3 && data.currency.size() <= 8
+        && data.street is string && data.street.size() >= 1 && data.street.size() <= 250
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && data.state is string && data.state.size() >= 1 && data.state.size() <= 80
+        && data.pin_code is string && data.pin_code.size() >= 2 && data.pin_code.size() <= 20
+        && (!('location' in data) || isValidLocation(data.location))
+        && isValidOptionalString(data, 'notes', 300)
+        && data.payment_method is string && data.payment_method.size() >= 2 && data.payment_method.size() <= 20
+        && data.payment_status is string && data.payment_status.size() >= 2 && data.payment_status.size() <= 40
+        && data.subtotal is number && data.subtotal >= 0
+        && data.product_savings is number && data.product_savings >= 0
+        && (!('coupon_code' in data) || data.coupon_code == null || (data.coupon_code is string && data.coupon_code.size() <= 30))
+        && data.coupon_discount is number && data.coupon_discount >= 0
+        && data.delivery_charge is number && data.delivery_charge >= 0
+        && data.total_amount is number && data.total_amount >= 0
+        && data.status is string && data.status.size() >= 2 && data.status.size() <= 40
+        && data.estimated_delivery is string && data.estimated_delivery.size() <= 60
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- Customer Profiles (/users/{userId}) ----------
+    // PII Isolation: Only the verified owner can read/update their own profile.
+    // No list access (blocks enumeration of other users).
+    // No delete access from client SDKs.
+    // Financial fields (earnings, balance) and role are STRICTLY immutable by users.
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().earnings == 0
+        && incoming().balance == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        // Immutable identity & financial fields
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().role == existing().role
+        && incoming().provider == existing().provider
+        && incoming().earnings == existing().earnings
+        && incoming().balance == existing().balance
+        && incoming().createdAt == existing().createdAt
+        // Strict temporal check & allowlisted profile/delivery edits ONLY
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'phone', 'photoURL',
+          'country', 'countryCode', 'dialCode', 'state',
+          'city', 'postalCode', 'address', 'location',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // ---------- Customer Orders (/orders/{orderId}) ----------
+    // Customers can read only their own orders, create new orders starting at
+    // 'Order Placed' for supported countries, and cancel only before shipping.
+    // Customers cannot modify totals, items, payment fields, or other statuses.
+    match /orders/{orderId} {
+      allow get, list: if isVerified() && existing().userId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'Order Placed'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(orderId)
+        && existing().userId == request.auth.uid
+        && existing().status in ['Order Placed', 'Confirmed', 'Order Confirmed', 'Processing']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && incoming().status == 'Cancelled'
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Note: Admin rules/permissions are intentionally excluded from this customer app.
+    // Manage order fulfillment & admin permissions separately via the Admin APK/backend.
+  }
+}
