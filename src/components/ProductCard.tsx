@@ -29,6 +29,13 @@ export function ProductCard({
   const [added, setAdded] = useState(false);
   const [heartBurst, setHeartBurst] = useState(false);
   const defaultSize = product.sizes[0] ?? '';
+  const countryRule = product.country_rules?.[country.code.toUpperCase()];
+  const localPriceStr = formatLocalPrice(product.price, country, countryRule?.local_price);
+  const localOrigStr = formatLocalPrice(
+    product.original_price,
+    country,
+    countryRule?.local_original_price
+  );
 
   const handleBagClick = () => {
     onAddToCart(product, selectedColor, defaultSize);
@@ -129,12 +136,12 @@ export function ProductCard({
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#F1EDF7] dark:border-[#271F43]">
             <div className="flex items-baseline gap-2.5 tabular-nums">
               <span className="text-lg font-bold text-[#1F1733] dark:text-white">
-                {formatLocalPrice(product.price, country)}
+                {localPriceStr}
               </span>
               {product.original_price > product.price && (
                 <>
                   <span className="text-xs text-[#8D84A5] line-through">
-                    {formatLocalPrice(product.original_price, country)}
+                    {localOrigStr}
                   </span>
                   <span className="text-xs font-semibold text-[#9E3F65] dark:text-[#E59BB8]">
                     {product.discount_percent}% off
@@ -255,11 +262,11 @@ export function ProductCard({
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-1 sm:gap-1.5 tabular-nums">
               <span className="text-[13.5px] sm:text-[15.5px] font-bold text-[#1F1733] dark:text-white">
-                {formatLocalPrice(product.price, country)}
+                {localPriceStr}
               </span>
               {product.original_price > product.price && (
                 <span className="text-[10px] sm:text-[11px] text-[#9288AA] line-through">
-                  {formatLocalPrice(product.original_price, country)}
+                  {localOrigStr}
                 </span>
               )}
             </div>

@@ -15,6 +15,10 @@ import {
   Crown,
   Flame,
   Gem,
+  Smile,
+  Briefcase,
+  Footprints,
+  Watch,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import type { Category } from '../types';
@@ -41,6 +45,10 @@ const ICON_MAP: Record<string, typeof Shirt> = {
   ShoppingBag,
   BookOpen,
   Dumbbell,
+  Smile,
+  Briefcase,
+  Footprints,
+  Watch,
 };
 
 export function Sidebar({
@@ -119,7 +127,8 @@ export function Sidebar({
         {categories.map((cat) => {
           const Icon = ICON_MAP[cat.icon] || ShoppingBag;
           const isActive =
-            currentView === 'shop' && activeCategory === cat.slug && !activeCollection;
+            (cat.slug === 'mobiles' && currentView === 'mobiles') ||
+            (currentView === 'shop' && activeCategory === cat.slug && !activeCollection);
           return (
             <SidebarItem
               key={cat.id}

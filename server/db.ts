@@ -7,11 +7,83 @@ if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
 
-const dbPath = path.join(dataDir, 'luxora.db');
+export const dbPath = process.env.LUXORA_DB_PATH
+  ? path.resolve(process.env.LUXORA_DB_PATH)
+  : path.join(dataDir, 'luxora.db');
+
+export const backupsDir = path.resolve(process.cwd(), 'backups');
+if (!fs.existsSync(backupsDir)) {
+  fs.mkdirSync(backupsDir, { recursive: true });
+}
+
 export const db = new Database(dbPath);
 
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
+
+export async function createSafeBackup(): Promise<{
+  filename: string;
+  sizeBytes: number;
+  createdAt: string;
+}> {
+  if (!fs.existsSync(backupsDir)) {
+    fs.mkdirSync(backupsDir, { recursive: true });
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const filename = `luxora-backup-${stamp}.db`;
+  const targetPath = path.join(backupsDir, filename);
+  await db.backup(targetPath);
+  const stat = fs.statSync(targetPath);
+  return {
+    filename,
+    sizeBytes: stat.size,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+export function getDatabaseStats() {
+  const safeCount = (table: string) => {
+    try {
+      const row = db.prepare(`SELECT COUNT(*) as c FROM ${table}`).get() as { c: number };
+      return Number(row?.c || 0);
+    } catch {
+      return 0;
+    }
+  };
+  const journalMode = db.pragma('journal_mode', { simple: true });
+  const backups = fs.existsSync(backupsDir)
+    ? fs
+        .readdirSync(backupsDir)
+        .filter((f) => f.endsWith('.db'))
+        .map((f) => {
+          const stat = fs.statSync(path.join(backupsDir, f));
+          return {
+            filename: f,
+            sizeBytes: stat.size,
+            modifiedAt: stat.mtime.toISOString(),
+          };
+        })
+        .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt))
+        .slice(0, 10)
+    : [];
+  return {
+    engine: 'SQLite (WAL)',
+    journalMode: String(journalMode),
+    sourceOfTruth: 'SQLite Backend (data/luxora.db)',
+    counts: {
+      users: safeCount('users'),
+      products: safeCount('products'),
+      categories: safeCount('categories'),
+      orders: safeCount('orders'),
+      payments: safeCount('payments'),
+      reviews: safeCount('reviews'),
+      coupons: safeCount('coupons'),
+      banners: safeCount('banners'),
+      countries: safeCount('country_configs'),
+    },
+    backups,
+  };
+}
 
 export function initSchema() {
   db.exec(`
@@ -265,4 +337,67 @@ export function initSchema() {
   ensureColumn('orders', 'country_code', `TEXT NOT NULL DEFAULT 'IN'`);
   ensureColumn('orders', 'currency', `TEXT NOT NULL DEFAULT 'INR'`);
   ensureColumn('orders', 'location_json', `TEXT DEFAULT NULL`);
+  ensureColumn('orders', 'idempotency_key', `TEXT DEFAULT NULL`);
+
+  // Mobiles, 360° viewer & Admin visibility columns
+  ensureColumn('products', 'brand', `TEXT NOT NULL DEFAULT ''`);
+  ensureColumn('products', 'os_type', `TEXT NOT NULL DEFAULT ''`);
+  ensureColumn('products', 'ram_gb', `INTEGER NOT NULL DEFAULT 0`);
+  ensureColumn('products', 'storage_gb', `INTEGER NOT NULL DEFAULT 0`);
+  ensureColumn('products', 'gallery_json', `TEXT NOT NULL DEFAULT '[]'`);
+  ensureColumn('products', 'frames_360_json', `TEXT NOT NULL DEFAULT '[]'`);
+  ensureColumn('products', 'model_3d_url', `TEXT DEFAULT NULL`);
+  ensureColumn('products', 'is_hidden', `INTEGER NOT NULL DEFAULT 0`);
+  ensureColumn('products', 'offer_terms', `TEXT NOT NULL DEFAULT ''`);
+
+  // Country-wise shopping, offers & storefront controls
+  ensureColumn('coupons', 'country_codes', `TEXT NOT NULL DEFAULT 'ALL'`);
+
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idempotency ON orders(idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS store_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS country_configs (
+      code TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      flag TEXT NOT NULL,
+      dial_code TEXT NOT NULL,
+      currency TEXT NOT NULL,
+      currency_symbol TEXT NOT NULL,
+      rate_from_inr REAL NOT NULL,
+      shipping_inr REAL NOT NULL DEFAULT 99,
+      free_shipping_above_inr REAL NOT NULL DEFAULT 999,
+      delivery_days TEXT NOT NULL DEFAULT '3–5 business days',
+      timezone TEXT NOT NULL DEFAULT 'Asia/Kolkata',
+      offer_headline TEXT NOT NULL DEFAULT '',
+      offer_code TEXT NOT NULL DEFAULT '',
+      available INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS product_country_rules (
+      product_id INTEGER NOT NULL,
+      country_code TEXT NOT NULL,
+      local_price REAL DEFAULT NULL,
+      local_original_price REAL DEFAULT NULL,
+      available INTEGER NOT NULL DEFAULT 1,
+      offer_note TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (product_id, country_code),
+      FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+    );
+  `);
+
+  const upsertDefaultSetting = db.prepare(`INSERT OR IGNORE INTO store_settings (key, value) VALUES (?, ?)`);
+  upsertDefaultSetting.run('enable_similar_products', 'true');
+  upsertDefaultSetting.run('enable_more_offers', 'true');
+  upsertDefaultSetting.run('enable_animations', 'true');
+  upsertDefaultSetting.run('enable_country_bar', 'true');
+  upsertDefaultSetting.run('animation_speed', 'normal');
+  upsertDefaultSetting.run('mobile_offers_headline', 'Genuine Bank, Exchange & No-Cost EMI Deals');
 }

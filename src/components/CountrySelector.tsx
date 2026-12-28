@@ -5,6 +5,7 @@ import { COUNTRIES, type CountryOption } from '../data/countries';
 interface CountrySelectorProps {
   value: string;
   onChange: (country: CountryOption) => void;
+  countries?: CountryOption[];
   compact?: boolean;
   label?: string;
   className?: string;
@@ -13,6 +14,7 @@ interface CountrySelectorProps {
 export function CountrySelector({
   value,
   onChange,
+  countries = COUNTRIES,
   compact = false,
   label,
   className = '',
@@ -23,21 +25,21 @@ export function CountrySelector({
   const inputRef = useRef<HTMLInputElement>(null);
 
   const selected = useMemo(
-    () => COUNTRIES.find((c) => c.code === value) || COUNTRIES[0],
-    [value]
+    () => countries.find((c) => c.code === value) || countries[0] || COUNTRIES[0],
+    [countries, value]
   );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return COUNTRIES;
-    return COUNTRIES.filter(
+    if (!q) return countries;
+    return countries.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.code.toLowerCase().includes(q) ||
         c.dialCode.includes(q) ||
         c.currency.toLowerCase().includes(q)
     );
-  }, [query]);
+  }, [countries, query]);
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {

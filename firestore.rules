@@ -3,12 +3,12 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Global Safety Net — default deny everything unless explicitly allowed below
+    // ---------- 1. Global Safety Net (Default Deny) ----------
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // ---------- Reusable Hardened Primitives ----------
+    // ---------- 2. Reusable Hardened Primitives ----------
     function isValidId(id) {
       return id is string
         && id.size() >= 1
@@ -36,8 +36,39 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Strict Admin Check (Zero-Trust):
+    // Requires verified auth token AND an /admins/{uid} document where:
+    //   active == true (boolean) AND role == 'super_admin' (string).
+    // Setting active: false in Firebase Console revokes admin access immediately.
+    function isAdmin() {
+      return isVerified()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin';
+    }
+
     function isValidOptionalString(data, field, maxLen) {
-      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNumber(data, field, minVal) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is number && data[field] >= minVal);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidOptionalList(data, field, maxItems) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxItems);
+    }
+
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] == null || data[field] is timestamp;
     }
 
     function isValidLocation(loc) {
@@ -54,7 +85,7 @@ service cloud.firestore {
       );
     }
 
-    // Strict validation blueprint synced with firebase-blueprint.json
+    // ---------- 3. Validation Blueprints ----------
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
           'uid', 'name', 'email', 'photoURL', 'phone',
@@ -70,19 +101,11 @@ service cloud.firestore {
         ])
         && data.uid is string
         && data.uid == userId
-        && data.uid == request.auth.uid
         && isValidId(data.uid)
-        && data.name is string
-        && data.name.size() >= 1
-        && data.name.size() <= 80
-        && data.email is string
-        && data.email.size() >= 3
-        && data.email.size() <= 120
-        && data.email == request.auth.token.email
-        && data.photoURL is string
-        && data.photoURL.size() <= 500
-        && data.phone is string
-        && data.phone.size() <= 28
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.phone is string && data.phone.size() <= 28
         && isValidOptionalString(data, 'country', 80)
         && isValidOptionalString(data, 'countryCode', 10)
         && isValidOptionalString(data, 'dialCode', 10)
@@ -91,14 +114,77 @@ service cloud.firestore {
         && isValidOptionalString(data, 'postalCode', 20)
         && isValidOptionalString(data, 'address', 300)
         && (!('location' in data) || isValidLocation(data.location))
-        && data.role == 'customer'
-        && data.earnings is number
-        && data.earnings >= 0
-        && data.balance is number
-        && data.balance >= 0
+        && (data.role == 'customer' || data.role == 'admin')
+        && data.earnings is number && data.earnings >= 0
+        && data.balance is number && data.balance >= 0
         && data.provider == 'google'
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasOnly([
+          'name', 'title', 'slug', 'sku',
+          'category_slug', 'category', 'category_name', 'sub_category', 'brand', 'gender',
+          'short_description', 'description',
+          'price', 'salePrice', 'original_price', 'mrp', 'discount_percent', 'discount',
+          'stock', 'rating', 'review_count',
+          'image_url', 'imageUrl', 'image', 'gallery', 'images', 'image_position',
+          'visual_kind', 'visual_accent', 'visual_bg',
+          'sizes', 'colors', 'collection_tags', 'specs',
+          'badge', 'offer_terms',
+          'is_featured', 'is_bestseller', 'is_new_arrival',
+          'is_hidden', 'hidden', 'active', 'is_deleted', 'deleted',
+          'country_rules', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidOptionalString(data, 'name', 160)
+        && isValidOptionalString(data, 'title', 160)
+        && (('name' in data && data.name is string && data.name.size() >= 1)
+            || ('title' in data && data.title is string && data.title.size() >= 1))
+        && isValidOptionalString(data, 'slug', 180)
+        && isValidOptionalString(data, 'sku', 60)
+        && isValidOptionalString(data, 'category_slug', 80)
+        && isValidOptionalString(data, 'category', 80)
+        && isValidOptionalString(data, 'category_name', 100)
+        && isValidOptionalString(data, 'sub_category', 80)
+        && isValidOptionalString(data, 'brand', 80)
+        && isValidOptionalString(data, 'gender', 40)
+        && isValidOptionalString(data, 'short_description', 300)
+        && isValidOptionalString(data, 'description', 2000)
+        && isValidOptionalNumber(data, 'price', 0)
+        && isValidOptionalNumber(data, 'salePrice', 0)
+        && isValidOptionalNumber(data, 'original_price', 0)
+        && isValidOptionalNumber(data, 'mrp', 0)
+        && isValidOptionalNumber(data, 'discount_percent', 0)
+        && isValidOptionalNumber(data, 'discount', 0)
+        && isValidOptionalNumber(data, 'stock', 0)
+        && isValidOptionalNumber(data, 'rating', 0)
+        && isValidOptionalNumber(data, 'review_count', 0)
+        && isValidOptionalString(data, 'image_url', 600)
+        && isValidOptionalString(data, 'imageUrl', 600)
+        && isValidOptionalString(data, 'image', 600)
+        && isValidOptionalString(data, 'image_position', 40)
+        && isValidOptionalString(data, 'visual_kind', 40)
+        && isValidOptionalString(data, 'visual_accent', 30)
+        && isValidOptionalString(data, 'visual_bg', 30)
+        && isValidOptionalString(data, 'badge', 40)
+        && isValidOptionalString(data, 'offer_terms', 300)
+        && isValidOptionalString(data, 'updatedBy', 128)
+        && isValidOptionalList(data, 'gallery', 20)
+        && isValidOptionalList(data, 'images', 20)
+        && isValidOptionalList(data, 'sizes', 20)
+        && isValidOptionalList(data, 'colors', 20)
+        && isValidOptionalList(data, 'collection_tags', 20)
+        && isValidOptionalBool(data, 'is_featured')
+        && isValidOptionalBool(data, 'is_bestseller')
+        && isValidOptionalBool(data, 'is_new_arrival')
+        && isValidOptionalBool(data, 'is_hidden')
+        && isValidOptionalBool(data, 'hidden')
+        && isValidOptionalBool(data, 'active')
+        && isValidOptionalBool(data, 'is_deleted')
+        && isValidOptionalBool(data, 'deleted')
+        && (!('country_rules' in data) || data.country_rules is map)
+        && (!('specs' in data) || data.specs is map);
     }
 
     function isValidOrder(data) {
@@ -142,30 +228,192 @@ service cloud.firestore {
         && data.payment_status is string && data.payment_status.size() >= 2 && data.payment_status.size() <= 40
         && data.subtotal is number && data.subtotal >= 0
         && data.product_savings is number && data.product_savings >= 0
-        && (!('coupon_code' in data) || data.coupon_code == null || (data.coupon_code is string && data.coupon_code.size() <= 30))
+        && isValidOptionalString(data, 'coupon_code', 30)
         && data.coupon_discount is number && data.coupon_discount >= 0
         && data.delivery_charge is number && data.delivery_charge >= 0
         && data.total_amount is number && data.total_amount >= 0
-        && data.status is string && data.status.size() >= 2 && data.status.size() <= 40
+        && data.status in [
+          'Order Placed', 'Confirmed', 'Order Confirmed', 'Processing',
+          'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled'
+        ]
         && data.estimated_delivery is string && data.estimated_delivery.size() <= 60
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    // ---------- Customer Profiles (/users/{userId}) ----------
-    // PII Isolation: Only the verified owner can read/update their own profile.
-    // No list access (blocks enumeration of other users).
-    // No delete access from client SDKs.
-    // Financial fields (earnings, balance) and role are STRICTLY immutable by users.
+    function isValidWallet(data, userId) {
+      return data.keys().hasOnly([
+          'userId', 'uid', 'balance', 'earnings', 'totalEarned',
+          'totalWithdrawn', 'pendingBalance', 'currency',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && (!('userId' in data) || (data.userId is string && data.userId == userId && isValidId(data.userId)))
+        && (!('uid' in data) || (data.uid is string && data.uid == userId && isValidId(data.uid)))
+        && isValidOptionalNumber(data, 'balance', 0)
+        && isValidOptionalNumber(data, 'earnings', 0)
+        && isValidOptionalNumber(data, 'totalEarned', 0)
+        && isValidOptionalNumber(data, 'totalWithdrawn', 0)
+        && isValidOptionalNumber(data, 'pendingBalance', 0)
+        && isValidOptionalString(data, 'currency', 10)
+        && isValidOptionalString(data, 'updatedBy', 128)
+        && isValidOptionalTimestamp(data, 'createdAt')
+        && isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.keys().hasAll(['type', 'amount', 'createdAt'])
+        && data.keys().hasOnly([
+          'userId', 'type', 'amount', 'balanceBefore', 'balanceAfter',
+          'currency', 'description', 'note', 'referenceId', 'source',
+          'createdBy', 'createdAt'
+        ])
+        && (!('userId' in data) || (data.userId is string && isValidId(data.userId)))
+        && data.type in ['credit', 'debit', 'earning', 'withdrawal', 'refund', 'bonus', 'adjustment']
+        && data.amount is number && data.amount >= 0 && data.amount <= 10000000
+        && isValidOptionalNumber(data, 'balanceBefore', 0)
+        && isValidOptionalNumber(data, 'balanceAfter', 0)
+        && isValidOptionalString(data, 'currency', 10)
+        && isValidOptionalString(data, 'description', 300)
+        && isValidOptionalString(data, 'note', 300)
+        && isValidOptionalString(data, 'referenceId', 128)
+        && isValidOptionalString(data, 'source', 60)
+        && isValidOptionalString(data, 'createdBy', 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['title'])
+        && data.keys().hasOnly([
+          'title', 'description', 'instructions', 'category', 'type',
+          'reward', 'rewardAmount', 'reward_amount', 'currency',
+          'url', 'link', 'imageUrl', 'image_url', 'icon',
+          'maxSubmissions', 'max_submissions', 'completedCount', 'completed_count',
+          'active', 'isActive', 'is_active', 'status',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && isValidOptionalString(data, 'description', 2000)
+        && isValidOptionalString(data, 'instructions', 2000)
+        && isValidOptionalString(data, 'category', 80)
+        && isValidOptionalString(data, 'type', 60)
+        && isValidOptionalNumber(data, 'reward', 0)
+        && isValidOptionalNumber(data, 'rewardAmount', 0)
+        && isValidOptionalNumber(data, 'reward_amount', 0)
+        && isValidOptionalString(data, 'currency', 10)
+        && isValidOptionalString(data, 'url', 600)
+        && isValidOptionalString(data, 'link', 600)
+        && isValidOptionalString(data, 'imageUrl', 600)
+        && isValidOptionalString(data, 'image_url', 600)
+        && isValidOptionalString(data, 'icon', 300)
+        && isValidOptionalNumber(data, 'maxSubmissions', 0)
+        && isValidOptionalNumber(data, 'max_submissions', 0)
+        && isValidOptionalNumber(data, 'completedCount', 0)
+        && isValidOptionalNumber(data, 'completed_count', 0)
+        && isValidOptionalBool(data, 'active')
+        && isValidOptionalBool(data, 'isActive')
+        && isValidOptionalBool(data, 'is_active')
+        && isValidOptionalString(data, 'status', 40)
+        && isValidOptionalString(data, 'createdBy', 128)
+        && isValidOptionalString(data, 'updatedBy', 128)
+        && isValidOptionalTimestamp(data, 'createdAt')
+        && isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidSubmission(data) {
+      return data.keys().hasAll(['userId', 'taskId', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'userId', 'taskId', 'taskTitle', 'userName', 'userEmail',
+          'proof', 'proofUrl', 'proofImage', 'screenshotUrl',
+          'note', 'notes', 'reward', 'rewardAmount',
+          'status', 'adminNote', 'rejectionReason',
+          'reviewedBy', 'reviewedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId)
+        && data.taskId is string && isValidId(data.taskId)
+        && isValidOptionalString(data, 'taskTitle', 160)
+        && isValidOptionalString(data, 'userName', 80)
+        && isValidOptionalString(data, 'userEmail', 120)
+        && isValidOptionalString(data, 'proof', 1000)
+        && isValidOptionalString(data, 'proofUrl', 600)
+        && isValidOptionalString(data, 'proofImage', 600)
+        && isValidOptionalString(data, 'screenshotUrl', 600)
+        && isValidOptionalString(data, 'note', 500)
+        && isValidOptionalString(data, 'notes', 500)
+        && isValidOptionalNumber(data, 'reward', 0)
+        && isValidOptionalNumber(data, 'rewardAmount', 0)
+        && data.status in ['pending', 'under_review', 'approved', 'rejected']
+        && isValidOptionalString(data, 'adminNote', 500)
+        && isValidOptionalString(data, 'rejectionReason', 500)
+        && isValidOptionalString(data, 'reviewedBy', 128)
+        && isValidOptionalTimestamp(data, 'reviewedAt')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWithdrawal(data) {
+      return data.keys().hasAll(['userId', 'amount', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'userId', 'userName', 'userEmail', 'amount', 'currency',
+          'method', 'paymentMethod', 'accountDetails', 'accountName',
+          'accountNumber', 'upiId', 'phone', 'bankName', 'iban',
+          'status', 'transactionRef', 'payoutRef',
+          'adminNote', 'rejectionReason', 'processedBy', 'processedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId)
+        && isValidOptionalString(data, 'userName', 80)
+        && isValidOptionalString(data, 'userEmail', 120)
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000
+        && isValidOptionalString(data, 'currency', 10)
+        && isValidOptionalString(data, 'method', 40)
+        && isValidOptionalString(data, 'paymentMethod', 40)
+        && isValidOptionalString(data, 'accountDetails', 400)
+        && isValidOptionalString(data, 'accountName', 100)
+        && isValidOptionalString(data, 'accountNumber', 60)
+        && isValidOptionalString(data, 'upiId', 120)
+        && isValidOptionalString(data, 'phone', 28)
+        && isValidOptionalString(data, 'bankName', 100)
+        && isValidOptionalString(data, 'iban', 60)
+        && data.status in ['pending', 'processing', 'approved', 'paid', 'completed', 'rejected', 'cancelled']
+        && isValidOptionalString(data, 'transactionRef', 120)
+        && isValidOptionalString(data, 'payoutRef', 120)
+        && isValidOptionalString(data, 'adminNote', 500)
+        && isValidOptionalString(data, 'rejectionReason', 500)
+        && isValidOptionalString(data, 'processedBy', 128)
+        && isValidOptionalTimestamp(data, 'processedAt')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- 4. Health Probe (/test/connection) ----------
+    // Contains zero PII; allows verifying Firestore connectivity cleanly.
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // ---------- 5. Admin Allowlist (/admins/{uid}) ----------
+    // Users may only read their own doc (for client UI check).
+    // Managed exclusively in Firebase Console ({ active: true, role: "super_admin" }).
+    match /admins/{uid} {
+      allow get: if isVerified() && isValidId(uid) && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // ---------- 6. Customer Profiles (/users/{userId}) ----------
+    // Only owning verified user or super_admin can read.
+    // Customers cannot self-edit role, earnings, or balance.
     match /users/{userId} {
-      allow get: if isVerified() && isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
 
       allow create: if isVerified()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().role == 'customer'
         && incoming().earnings == 0
         && incoming().balance == 0
         && incoming().createdAt == request.time
@@ -173,55 +421,293 @@ service cloud.firestore {
 
       allow update: if isVerified()
         && isValidId(userId)
-        && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
-        // Immutable identity & financial fields
         && incoming().uid == existing().uid
         && incoming().email == existing().email
-        && incoming().role == existing().role
         && incoming().provider == existing().provider
-        && incoming().earnings == existing().earnings
-        && incoming().balance == existing().balance
         && incoming().createdAt == existing().createdAt
-        // Strict temporal check & allowlisted profile/delivery edits ONLY
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'phone', 'photoURL',
-          'country', 'countryCode', 'dialCode', 'state',
-          'city', 'postalCode', 'address', 'location',
-          'updatedAt'
-        ]);
+        && (
+          // Tier 1: super_admin (financial & role controls)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'earnings', 'balance', 'role', 'updatedAt'
+          ]))
+          ||
+          // Tier 2: Owning Customer (profile/delivery fields ONLY)
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().earnings == existing().earnings
+            && incoming().balance == existing().balance
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'phone', 'photoURL',
+              'country', 'countryCode', 'dialCode', 'state',
+              'city', 'postalCode', 'address', 'location',
+              'updatedAt'
+            ]))
+        );
 
       allow delete: if false;
     }
 
-    // ---------- Customer Orders (/orders/{orderId}) ----------
-    // Customers can read only their own orders, create new orders starting at
-    // 'Order Placed' for supported countries, and cancel only before shipping.
-    // Customers cannot modify totals, items, payment fields, or other statuses.
+    // ---------- 7. Public Products Catalog (/products/{productId}) ----------
+    // Public read so every visitor sees products immediately.
+    // Strictly super_admin create/update/delete.
+    match /products/{productId} {
+      allow get, list: if true;
+
+      allow create: if isAdmin()
+        && isValidId(productId)
+        && isValidProduct(incoming());
+
+      allow update: if isAdmin()
+        && isValidId(productId)
+        && isValidProduct(incoming());
+
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // ---------- 8. Customer Orders (/orders/{orderId}) ----------
+    // Customers read ONLY their own orders and create orders starting at:
+    //   status == 'Order Placed'
+    //   payment_status in ['Pay on Delivery', 'Pending', 'Pending Verification', 'Unpaid']
+    // Customers CANNOT self-approve payment_status or alter totals/items.
+    // ONLY super_admin can approve payment_status and update fulfillment status.
     match /orders/{orderId} {
-      allow get, list: if isVerified() && existing().userId == request.auth.uid;
+      allow get: if isVerified() && isValidId(orderId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
 
       allow create: if isVerified()
         && isValidId(orderId)
         && isValidOrder(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status == 'Order Placed'
+        && incoming().payment_status in [
+          'Pay on Delivery', 'Pending', 'Pending Verification', 'Unpaid'
+        ]
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
       allow update: if isVerified()
         && isValidId(orderId)
-        && existing().userId == request.auth.uid
-        && existing().status in ['Order Placed', 'Confirmed', 'Order Confirmed', 'Processing']
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-        && incoming().status == 'Cancelled'
-        && incoming().updatedAt == request.time;
+        && isValidOrder(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: super_admin (payment approval, order status, ETA, notes)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'payment_status', 'estimated_delivery', 'notes', 'updatedAt'
+          ]))
+          ||
+          // Tier 2: Owning Customer (cancel-only prior to shipping; NO payment edits)
+          (existing().userId == request.auth.uid
+            && existing().status in ['Order Placed', 'Confirmed', 'Order Confirmed', 'Processing']
+            && incoming().payment_status == existing().payment_status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && incoming().status == 'Cancelled')
+        );
 
       allow delete: if false;
     }
 
-    // Note: Admin rules/permissions are intentionally excluded from this customer app.
-    // Manage order fulfillment & admin permissions separately via the Admin APK/backend.
+    // ---------- 9. Wallets & Wallet Transactions (/wallets/{userId}) ----------
+    // Read-only for owning verified user; strictly super_admin credit/debit.
+    match /wallets/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && isValidWallet(incoming(), userId);
+
+      allow update: if isAdmin()
+        && isValidId(userId)
+        && isValidWallet(incoming(), userId)
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+
+      match /transactions/{txId} {
+        allow get: if isVerified() && isValidId(userId) && isValidId(txId) && (
+          isOwner(userId) || isAdmin()
+        );
+        allow list: if isVerified() && (
+          isOwner(userId) || isAdmin()
+        );
+
+        allow create: if isAdmin()
+          && isValidId(userId)
+          && isValidId(txId)
+          && isValidWalletTransaction(incoming())
+          && incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- 10. Tasks (/tasks/{taskId}) ----------
+    // Signed-in users view active tasks; strictly super_admin manages tasks.
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId) && (
+        isAdmin()
+        || ('active' in existing() && existing().active == true)
+        || ('isActive' in existing() && existing().isActive == true)
+        || ('is_active' in existing() && existing().is_active == true)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || ('active' in existing() && existing().active == true)
+        || ('isActive' in existing() && existing().isActive == true)
+        || ('is_active' in existing() && existing().is_active == true)
+      );
+
+      allow create: if isAdmin()
+        && isValidId(taskId)
+        && isValidTask(incoming())
+        && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
+        && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+
+      allow update: if isAdmin()
+        && isValidId(taskId)
+        && isValidTask(incoming())
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+
+      allow delete: if isAdmin() && isValidId(taskId);
+    }
+
+    // ---------- 11. Task Submissions (/submissions/{submissionId}) ----------
+    // Users create pending submissions tied to an existing task and read only their own.
+    // Strictly super_admin approves/rejects and sets rewards.
+    match /submissions/{submissionId} {
+      allow get: if isVerified() && isValidId(submissionId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerified()
+        && isValidId(submissionId)
+        && isValidSubmission(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && (!('reward' in incoming()) || incoming().reward == 0)
+        && (!('rewardAmount' in incoming()) || incoming().rewardAmount == 0)
+        && (!('reviewedBy' in incoming()) || incoming().reviewedBy == null)
+        && (!('reviewedAt' in incoming()) || incoming().reviewedAt == null)
+        && (!('adminNote' in incoming()) || incoming().adminNote == '')
+        && (!('rejectionReason' in incoming()) || incoming().rejectionReason == '')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/tasks/$(incoming().taskId));
+
+      allow update: if isVerified()
+        && isValidId(submissionId)
+        && isValidSubmission(incoming())
+        && incoming().userId == existing().userId
+        && incoming().taskId == existing().taskId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: super_admin (review, approve/reject, set reward)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'reward', 'rewardAmount', 'adminNote',
+            'rejectionReason', 'reviewedBy', 'reviewedAt', 'updatedAt'
+          ]))
+          ||
+          // Tier 2: Owning User (edit proof/notes ONLY while pending)
+          (existing().userId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'proof', 'proofUrl', 'proofImage', 'screenshotUrl',
+              'note', 'notes', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if false;
+    }
+
+    // ---------- 12. Withdrawals (/withdrawals/{withdrawalId}) ----------
+    // Users create pending requests and can only cancel while pending.
+    // Strictly super_admin approves, marks paid, or rejects payouts.
+    match /withdrawals/{withdrawalId} {
+      allow get: if isVerified() && isValidId(withdrawalId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerified()
+        && isValidId(withdrawalId)
+        && isValidWithdrawal(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && (!('transactionRef' in incoming()) || incoming().transactionRef == null || incoming().transactionRef == '')
+        && (!('payoutRef' in incoming()) || incoming().payoutRef == null || incoming().payoutRef == '')
+        && (!('processedBy' in incoming()) || incoming().processedBy == null)
+        && (!('processedAt' in incoming()) || incoming().processedAt == null)
+        && (!('adminNote' in incoming()) || incoming().adminNote == '')
+        && (!('rejectionReason' in incoming()) || incoming().rejectionReason == '')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(withdrawalId)
+        && isValidWithdrawal(incoming())
+        && incoming().userId == existing().userId
+        && incoming().amount == existing().amount
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: super_admin (approve, mark paid/completed, reject, payout ref)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'transactionRef', 'payoutRef', 'adminNote',
+            'rejectionReason', 'processedBy', 'processedAt', 'updatedAt'
+          ]))
+          ||
+          // Tier 2: Owning User (cancel-only while still pending)
+          (existing().userId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+
+      allow delete: if false;
+    }
+
+    // ---------- 13. Shared Store Configuration Collections ----------
+    // Public read; strictly super_admin write.
+    match /categories/{categoryId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /banners/{bannerId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(bannerId);
+    }
+
+    match /coupons/{couponId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(couponId);
+    }
+
+    match /countries/{countryCode} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(countryCode);
+    }
+
+    match /settings/{settingId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(settingId);
+    }
   }
 }

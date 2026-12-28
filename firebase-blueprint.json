@@ -16,7 +16,7 @@
     },
     "UserProfile": {
       "title": "Customer User Profile",
-      "description": "Private customer profile stored in Firestore. Users can only read their own document and update non-financial contact/delivery fields. earnings, balance, and role are strictly immutable from client SDKs.",
+      "description": "Private customer profile stored in Firestore. Customers can read/update only their own non-financial fields; authorized admins can view profiles and update earnings/balance/role.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -32,7 +32,7 @@
         "postalCode": { "type": "string", "maxLength": 20 },
         "address": { "type": "string", "maxLength": 300 },
         "location": { "$ref": "#/entities/UserLocation", "nullable": true },
-        "role": { "type": "string", "enum": ["customer"] },
+        "role": { "type": "string", "enum": ["customer", "admin"] },
         "earnings": { "type": "number" },
         "balance": { "type": "number" },
         "provider": { "type": "string", "enum": ["google"] },
@@ -41,9 +41,69 @@
       },
       "required": ["uid", "name", "email", "photoURL", "phone", "role", "earnings", "balance", "provider", "createdAt", "updatedAt"]
     },
+    "AdminRecord": {
+      "title": "Authorized Admin Record",
+      "description": "Allowlist entry managed directly in Firebase Console. Presence of /admins/{uid} grants admin permissions across the website and EarnShop Admin APK.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 30 },
+        "addedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "StoreProduct": {
+      "title": "Shared Storefront Product",
+      "description": "Product synchronized in real time between the LUXORA website and the EarnShop Admin APK. Public read; admin-only write.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "title": { "type": "string", "maxLength": 160 },
+        "slug": { "type": "string", "maxLength": 180 },
+        "sku": { "type": "string", "maxLength": 60 },
+        "category_slug": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 80 },
+        "category_name": { "type": "string", "maxLength": 100 },
+        "sub_category": { "type": "string", "maxLength": 80 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "gender": { "type": "string", "maxLength": 40 },
+        "short_description": { "type": "string", "maxLength": 300 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "price": { "type": "number" },
+        "salePrice": { "type": "number" },
+        "original_price": { "type": "number" },
+        "mrp": { "type": "number" },
+        "discount_percent": { "type": "number" },
+        "discount": { "type": "number" },
+        "stock": { "type": "number" },
+        "rating": { "type": "number" },
+        "review_count": { "type": "number" },
+        "image_url": { "type": "string", "nullable": true, "maxLength": 600 },
+        "imageUrl": { "type": "string", "nullable": true, "maxLength": 600 },
+        "image": { "type": "string", "nullable": true, "maxLength": 600 },
+        "gallery": { "type": "array", "maxItems": 20 },
+        "images": { "type": "array", "maxItems": 20 },
+        "sizes": { "type": "array", "maxItems": 20 },
+        "colors": { "type": "array", "maxItems": 20 },
+        "collection_tags": { "type": "array", "maxItems": 20 },
+        "badge": { "type": "string", "nullable": true, "maxLength": 40 },
+        "offer_terms": { "type": "string", "maxLength": 300 },
+        "is_featured": { "type": "boolean" },
+        "is_bestseller": { "type": "boolean" },
+        "is_new_arrival": { "type": "boolean" },
+        "is_hidden": { "type": "boolean" },
+        "hidden": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "is_deleted": { "type": "boolean" },
+        "deleted": { "type": "boolean" },
+        "country_rules": { "type": "object" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
     "CustomerOrder": {
       "title": "Customer Order",
-      "description": "International customer order stored in Firestore for Google-authenticated shoppers and shared with the separate Admin APK. Customers can read only their own orders, create orders starting at 'Order Placed', and cancel only before shipping.",
+      "description": "Order shared between LUXORA website and EarnShop Admin APK. Customers can read only their own orders, create starting at 'Order Placed', and cancel prior to shipping. Authorized admins can read all orders and update fulfillment status.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -70,7 +130,7 @@
         "total_amount": { "type": "number" },
         "status": {
           "type": "string",
-          "enum": ["Order Placed", "Confirmed", "Processing", "Shipped", "Out for Delivery", "Delivered", "Cancelled"]
+          "enum": ["Order Placed", "Confirmed", "Order Confirmed", "Processing", "Packed", "Shipped", "Out for Delivery", "Delivered", "Cancelled"]
         },
         "estimated_delivery": { "type": "string", "maxLength": 60 },
         "items": { "type": "array", "maxItems": 50 },
@@ -87,16 +147,55 @@
         "status", "estimated_delivery", "items",
         "createdAt", "updatedAt"
       ]
+    },
+    "StoreConfigDoc": {
+      "title": "Store Configuration Document",
+      "description": "Shared categories, banners, coupons, country configs, and settings. Public read; authorized admin write only.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "code": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private customer profile document keyed by Firebase Auth UID. Restricted strictly to the owning verified user; financial fields cannot be modified by clients."
+      "description": "Private customer profiles keyed by Firebase Auth UID."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin allowlist managed solely via Firebase Console."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/StoreProduct" },
+      "description": "Real-time shared product catalog synced between LUXORA website and EarnShop Admin APK."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/CustomerOrder" },
-      "description": "Customer order documents scoped to owning verified user. Cancel-only updates allowed prior to shipping."
+      "description": "Shared customer orders synced between LUXORA website and EarnShop Admin APK."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/StoreConfigDoc" },
+      "description": "Shared product categories (public read, admin write)."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/StoreConfigDoc" },
+      "description": "Shared promotional banners (public read, admin write)."
+    },
+    "/coupons/{couponId}": {
+      "schema": { "$ref": "#/entities/StoreConfigDoc" },
+      "description": "Shared coupon/offer rules (public read, admin write)."
+    },
+    "/countries/{countryCode}": {
+      "schema": { "$ref": "#/entities/StoreConfigDoc" },
+      "description": "Shared country pricing/shipping settings (public read, admin write)."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreConfigDoc" },
+      "description": "Shared storefront settings & animation toggles (public read, admin write)."
     }
   }
 }

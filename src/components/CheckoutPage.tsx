@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   CreditCard,
@@ -18,7 +18,7 @@ import {
   validateInternationalPhone,
   type CountryOption,
 } from '../data/countries';
-import { createFirestoreOrder } from '../firebase';
+import { createFirestoreOrder, FIRESTORE_SYNC_ENABLED } from '../firebase';
 import { CountrySelector } from './CountrySelector';
 import { LocationButton, type ReverseGeocodedAddress } from './LocationButton';
 import { ProductVisual } from './ProductVisual';
@@ -41,7 +41,7 @@ export function CheckoutPage({
   onOrderPlaced,
   onBackToCart,
 }: CheckoutPageProps) {
-  const isGoogleUser = user.authProvider === 'google' && Boolean(user.uid);
+  const isGoogleUser = FIRESTORE_SYNC_ENABLED && user.authProvider === 'google' && Boolean(user.uid);
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
 
   const [country, setCountry] = useState<CountryOption>(() =>
@@ -62,6 +62,12 @@ export function CheckoutPage({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const inFlightRef = useRef(false);
+  const idempotencyKeyRef = useRef<string>(
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `ord_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+  );
 
   useEffect(() => {
     if (isGoogleUser) return;
@@ -118,6 +124,7 @@ export function CheckoutPage({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (inFlightRef.current || submitting) return;
     setError('');
 
     if (!country.supported || country.code === 'OTHER') {
@@ -136,6 +143,7 @@ export function CheckoutPage({
       ? phoneClean
       : `${country.dialCode} ${phoneClean}`;
 
+    inFlightRef.current = true;
     setSubmitting(true);
     try {
       if (isGoogleUser && user.uid) {
@@ -145,7 +153,7 @@ export function CheckoutPage({
           'en-US',
           { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }
         );
-        const paymentStatus = paymentMethod === 'cod' ? 'Pay on Delivery' : 'Paid (Demo)';
+        const paymentStatus = paymentMethod === 'cod' ? 'Pay on Delivery' : 'Pending Verification';
 
         const created = await createFirestoreOrder({
           userId: user.uid,
@@ -208,6 +216,7 @@ export function CheckoutPage({
             payment_method: paymentMethod,
             coupon_code: appliedCoupon?.code ?? null,
             save_address: saveAddress,
+            idempotency_key: idempotencyKeyRef.current,
             items: items.map((i) => ({
               product_id: i.product_id,
               quantity: i.quantity,
@@ -226,6 +235,7 @@ export function CheckoutPage({
           : msg
       );
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   }
@@ -618,14 +628,13 @@ export function OrderConfirmation({
             <CheckCircle2 className="w-8 h-8" />
           </div>
           <p className="text-[11px] uppercase tracking-[0.2em] text-[#D7CBF2] font-semibold">
-            Order Confirmed
+            Order Received
           </p>
-          <h1 className="font-display text-3xl font-medium mt-1">
-            Thank you, {order.customer_name.split(' ')[0]}!
+          <h1 className="font-display text-2xl sm:text-3xl font-medium mt-1">
+            Order received — thank you, {order.customer_name.split(' ')[0]}!
           </h1>
           <p className="text-xs text-[#DCD3F2] mt-2">
-            Order ID: <strong className="font-mono text-white">{order.order_number}</strong> · Est.
-            Delivery: {order.estimated_delivery}
+            Order ID: <strong className="font-mono text-white">{order.order_number}</strong> · Status: <strong className="text-emerald-300">{order.status}</strong> · Est. Delivery: {order.estimated_delivery}
           </p>
         </div>
 

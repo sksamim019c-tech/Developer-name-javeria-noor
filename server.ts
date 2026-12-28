@@ -8,6 +8,19 @@ import { z } from 'zod';
 import { db, initSchema } from './server/db.ts';
 import { seedDatabase } from './server/seed.ts';
 import { seedExtendedFashionCatalog } from './server/seed-catalog.ts';
+import { seedMobilesCatalog } from './server/seed-mobiles.ts';
+import { applyFashionPhotosAndOrder } from './server/seed-fashion-photos.ts';
+import { seedRichCatalog } from './server/seed-rich-catalog.ts';
+import {
+  getAllCountryConfigs,
+  getAllProductCountryRulesGrouped,
+  getCountryConfigByCode,
+  getProductCountryRulesMap,
+  isCouponValidForCountry,
+  seedCountryConfigs,
+  type ProductCountryRule,
+} from './server/country-engine.ts';
+import { registerAdminRoutes } from './server/admin-routes.ts';
 import { getCountryByCode } from './src/data/countries.ts';
 import {
   attachAuth,
@@ -16,6 +29,7 @@ import {
   deleteSession,
   hashPassword,
   hashToken,
+  isAdminEmail,
   requireAuth,
   setSessionCookie,
   verifyCsrfHeader,
@@ -26,11 +40,98 @@ import {
 initSchema();
 seedDatabase();
 seedExtendedFashionCatalog();
+seedMobilesCatalog();
+applyFashionPhotosAndOrder();
+seedRichCatalog();
+seedCountryConfigs();
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '1mb' }));
+
+// Security headers (preserve iframe embedding in AI Studio — no X-Frame-Options)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+  next();
+});
+
+// Strict blocklist: prevent ANY public HTTP access to SQLite DB, WAL/SHM, backups,
+// server source code, env/secret files, config files, or dotfiles in both dev & prod.
+const BLOCKED_EXACT_PREFIXES = [
+  '/data',
+  '/backups',
+  '/server',
+  '/node_modules',
+  '/.git',
+  '/.env',
+  '/.aistudio',
+];
+const BLOCKED_EXACT_FILES = new Set([
+  '/server.ts',
+  '/package.json',
+  '/package-lock.json',
+  '/bun.lock',
+  '/tsconfig.json',
+  '/vite.config.ts',
+  '/firebase-blueprint.json',
+  '/firestore.rules',
+  '/metadata.json',
+  '/readme.md',
+]);
+const BLOCKED_FILE_EXT_RE = /\.(db|db-wal|db-shm|db-journal|sqlite|sqlite3|sql|bak|pem|key|env|log|rules)(\b|$)/i;
+
+app.use((req, res, next) => {
+  let decodedPath = '';
+  try {
+    decodedPath = decodeURIComponent(req.path || '/');
+  } catch {
+    res.status(400).type('text/plain').send('Bad Request');
+    return;
+  }
+  const normalized = path.posix.normalize(decodedPath).replace(/\\/g, '/').toLowerCase();
+
+  // Always block path traversal, null bytes, and dangerous extensions in every environment
+  if (decodedPath.includes('..') || decodedPath.includes('\0') || BLOCKED_FILE_EXT_RE.test(normalized)) {
+    res.status(403).type('text/plain').send('Forbidden');
+    return;
+  }
+
+  // In development mode only, allow Vite's browser client & pre-bundled dependency chunks
+  const isViteDevClientAsset =
+    process.env.NODE_ENV !== 'production' &&
+    (normalized.startsWith('/node_modules/.vite/') ||
+      normalized.startsWith('/node_modules/vite/dist/client/'));
+
+  if (
+    !isViteDevClientAsset &&
+    (normalized.includes('/.') ||
+      BLOCKED_EXACT_FILES.has(normalized) ||
+      BLOCKED_EXACT_PREFIXES.some((prefix) => normalized === prefix || normalized.startsWith(prefix + '/')))
+  ) {
+    res.status(403).type('text/plain').send('Forbidden');
+    return;
+  }
+  next();
+});
+
+app.use(express.json({ limit: '6mb' }));
 app.use(cookieParser());
+
+// Hardened uploads static serving (images only, no dotfiles, no directory listing)
+const uploadsDir = path.resolve(process.cwd(), 'data', 'uploads');
+app.use('/uploads', (req, res, next) => {
+  const lower = (req.path || '').toLowerCase();
+  if (!/\.(png|jpg|jpeg|webp)$/i.test(lower)) {
+    res.status(403).type('text/plain').send('Forbidden');
+    return;
+  }
+  next();
+});
+app.use('/uploads', express.static(uploadsDir, { dotfiles: 'deny', index: false }));
+
 app.use('/api', verifyCsrfHeader);
 app.use('/api', attachAuth);
 
@@ -55,7 +156,16 @@ function rateLimit(max: number, windowMs: number) {
   };
 }
 
-function serializeProduct(row: Record<string, unknown>) {
+function serializeProduct(
+  row: Record<string, unknown>,
+  countryRules?: Record<string, ProductCountryRule>
+) {
+  const pid = Number(row.id);
+  const rulesObj =
+    countryRules ??
+    (pid > 0
+      ? Object.fromEntries(getProductCountryRulesMap(pid).entries())
+      : {});
   return {
     id: row.id,
     sku: row.sku,
@@ -87,6 +197,16 @@ function serializeProduct(row: Record<string, unknown>) {
     is_featured: Boolean(row.is_featured),
     is_bestseller: Boolean(row.is_bestseller),
     is_new_arrival: Boolean(row.is_new_arrival),
+    brand: (row.brand as string) || '',
+    os_type: ((row.os_type as string) || '') as 'android' | 'ios' | '',
+    ram_gb: Number(row.ram_gb || 0),
+    storage_gb: Number(row.storage_gb || 0),
+    gallery: safeJsonParse<string[]>((row.gallery_json as string) || '[]', []),
+    frames_360: safeJsonParse<string[]>((row.frames_360_json as string) || '[]', []),
+    model_3d_url: (row.model_3d_url as string) || null,
+    is_hidden: Boolean(row.is_hidden),
+    offer_terms: (row.offer_terms as string) || '',
+    country_rules: rulesObj,
     created_at: row.created_at,
   };
 }
@@ -136,15 +256,25 @@ function computePricing(
   couponCode?: string | null,
   countryCode?: string
 ) {
-  const country = getCountryByCode(countryCode || 'IN');
+  const codeKey = (countryCode || 'IN').toUpperCase();
+  const dbCountry = getCountryConfigByCode(codeKey);
+  const country = getCountryByCode(codeKey);
   const mrpTotal = items.reduce((sum, i) => sum + i.original_price * i.quantity, 0);
   const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
   const productSavings = Math.max(0, mrpTotal - subtotal);
 
   let appliedCoupon: { code: string; description: string; discount_type: string } | null = null;
   let couponDiscount = 0;
-  const freeThreshold = country.supported ? country.freeShippingAboveINR : FREE_SHIPPING_THRESHOLD;
-  const baseShipping = country.supported ? country.shippingINR : BASE_DELIVERY_CHARGE;
+  const freeThreshold = dbCountry
+    ? dbCountry.free_shipping_above_inr
+    : country.supported
+      ? country.freeShippingAboveINR
+      : FREE_SHIPPING_THRESHOLD;
+  const baseShipping = dbCountry
+    ? dbCountry.shipping_inr
+    : country.supported
+      ? country.shippingINR
+      : BASE_DELIVERY_CHARGE;
   let deliveryCharge = subtotal >= freeThreshold || subtotal === 0 ? 0 : baseShipping;
 
   if (couponCode && couponCode.trim()) {
@@ -159,10 +289,15 @@ function computePricing(
           discount_value: number;
           min_order: number;
           max_discount: number;
+          country_codes?: string;
         }
       | undefined;
 
-    if (coupon && subtotal >= coupon.min_order) {
+    if (
+      coupon &&
+      subtotal >= coupon.min_order &&
+      isCouponValidForCountry(coupon.country_codes, codeKey)
+    ) {
       appliedCoupon = {
         code: coupon.code,
         description: coupon.description,
@@ -191,7 +326,7 @@ function computePricing(
     delivery_charge: deliveryCharge,
     total_amount: totalAmount,
     free_shipping_remaining: Math.max(0, freeThreshold - subtotal),
-    currency: country.currency,
+    currency: dbCountry?.currency || country.currency,
   };
 }
 
@@ -208,7 +343,7 @@ app.get('/api/banners', (_req, res) => {
 app.get('/api/categories', (_req, res) => {
   const rows = db
     .prepare(
-      `SELECT c.*, COUNT(p.id) as product_count
+      `SELECT c.*, COUNT(CASE WHEN p.is_hidden = 0 THEN 1 END) as product_count
        FROM categories c
        LEFT JOIN products p ON p.category_id = c.id
        GROUP BY c.id
@@ -218,9 +353,19 @@ app.get('/api/categories', (_req, res) => {
   res.json({ categories: rows });
 });
 
-app.get('/api/coupons', (_req, res) => {
-  const rows = db.prepare(`SELECT * FROM coupons WHERE active = 1 ORDER BY min_order ASC`).all();
-  res.json({ coupons: rows });
+app.get('/api/countries', (_req, res) => {
+  res.json({ countries: getAllCountryConfigs() });
+});
+
+app.get('/api/coupons', (req, res) => {
+  const country = typeof req.query.country === 'string' ? req.query.country.trim().toUpperCase() : '';
+  const rows = db
+    .prepare(`SELECT * FROM coupons WHERE active = 1 ORDER BY min_order ASC`)
+    .all() as Array<Record<string, unknown> & { country_codes?: string }>;
+  const filtered = country
+    ? rows.filter((c) => isCouponValidForCountry(c.country_codes, country))
+    : rows;
+  res.json({ coupons: filtered });
 });
 
 // ---------- PRODUCTS ----------
@@ -229,13 +374,17 @@ app.get('/api/products', (req, res) => {
   const subCategory = typeof req.query.subCategory === 'string' ? req.query.subCategory.trim() : '';
   const gender = typeof req.query.gender === 'string' ? req.query.gender.trim() : '';
   const search = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const osType = typeof req.query.osType === 'string' ? req.query.osType.trim().toLowerCase() : '';
+  const brand = typeof req.query.brand === 'string' ? req.query.brand.trim().toLowerCase() : '';
+  const ram = Number(req.query.ram);
+  const storage = Number(req.query.storage);
   const minPrice = Number(req.query.minPrice);
   const maxPrice = Number(req.query.maxPrice);
   const minRating = Number(req.query.minRating);
   const collection = typeof req.query.collection === 'string' ? req.query.collection.trim().toLowerCase() : '';
   const sort = typeof req.query.sort === 'string' ? req.query.sort : 'featured';
 
-  const clauses: string[] = [];
+  const clauses: string[] = ['p.is_hidden = 0'];
   const params: unknown[] = [];
 
   if (category && category !== 'all') {
@@ -246,16 +395,32 @@ app.get('/api/products', (req, res) => {
     clauses.push('LOWER(p.sub_category) = ?');
     params.push(subCategory.toLowerCase());
   }
+  if (osType === 'android' || osType === 'ios') {
+    clauses.push('LOWER(p.os_type) = ?');
+    params.push(osType);
+  }
+  if (brand && brand !== 'all') {
+    clauses.push('LOWER(p.brand) = ?');
+    params.push(brand);
+  }
+  if (Number.isFinite(ram) && ram > 0) {
+    clauses.push('p.ram_gb = ?');
+    params.push(ram);
+  }
+  if (Number.isFinite(storage) && storage > 0) {
+    clauses.push('p.storage_gb = ?');
+    params.push(storage);
+  }
   if (gender && gender !== 'all' && gender !== 'All') {
     clauses.push('(LOWER(p.gender) = ? OR p.gender = ?)');
     params.push(gender.toLowerCase(), 'Unisex');
   }
   if (search) {
     clauses.push(
-      '(LOWER(p.name) LIKE ? OR LOWER(p.short_description) LIKE ? OR LOWER(c.name) LIKE ? OR LOWER(p.sub_category) LIKE ? OR LOWER(p.sku) LIKE ?)'
+      '(LOWER(p.name) LIKE ? OR LOWER(p.short_description) LIKE ? OR LOWER(c.name) LIKE ? OR LOWER(p.sub_category) LIKE ? OR LOWER(p.brand) LIKE ? OR LOWER(p.sku) LIKE ?)'
     );
     const like = `%${search.toLowerCase()}%`;
-    params.push(like, like, like, like, like);
+    params.push(like, like, like, like, like, like);
   }
   if (Number.isFinite(minPrice) && minPrice > 0) {
     clauses.push('p.price >= ?');
@@ -296,6 +461,7 @@ app.get('/api/products', (req, res) => {
   else if (sort === 'rating') orderBy = 'ORDER BY p.rating DESC, p.review_count DESC';
   else if (sort === 'newest') orderBy = 'ORDER BY p.is_new_arrival DESC, (CASE WHEN p.image_url IS NOT NULL THEN 0 ELSE 1 END) ASC, p.id DESC';
 
+  const country = typeof req.query.country === 'string' ? req.query.country.trim().toUpperCase() : '';
   const rows = db
     .prepare(
       `SELECT p.*, c.slug as category_slug, c.name as category_name
@@ -306,7 +472,16 @@ app.get('/api/products', (req, res) => {
     )
     .all(...params) as Record<string, unknown>[];
 
-  res.json({ products: rows.map(serializeProduct), total: rows.length });
+  const groupedRules = getAllProductCountryRulesGrouped();
+  const serialized = rows
+    .filter((r) => {
+      if (!country) return true;
+      const rule = groupedRules.get(Number(r.id))?.[country];
+      return !rule || rule.available !== 0;
+    })
+    .map((r) => serializeProduct(r, groupedRules.get(Number(r.id)) || {}));
+
+  res.json({ products: serialized, total: serialized.length });
 });
 
 app.get('/api/products/suggest', (req, res) => {
@@ -321,11 +496,11 @@ app.get('/api/products/suggest', (req, res) => {
       `SELECT p.id, p.slug, p.name, p.price, p.sub_category, p.image_url, p.image_position, p.visual_kind, p.visual_accent, p.visual_bg, c.name as category_name
        FROM products p
        JOIN categories c ON c.id = p.category_id
-       WHERE LOWER(p.name) LIKE ? OR LOWER(c.name) LIKE ? OR LOWER(p.sub_category) LIKE ?
+       WHERE p.is_hidden = 0 AND (LOWER(p.name) LIKE ? OR LOWER(c.name) LIKE ? OR LOWER(p.sub_category) LIKE ? OR LOWER(p.brand) LIKE ?)
        ORDER BY (CASE WHEN p.image_url IS NOT NULL THEN 0 ELSE 1 END) ASC, p.review_count DESC
        LIMIT 6`
     )
-    .all(like, like, like);
+    .all(like, like, like, like);
   res.json({ suggestions: rows });
 });
 
@@ -353,7 +528,7 @@ app.get('/api/products/:slug', (req, res) => {
     )
     .get(req.params.slug) as Record<string, unknown> | undefined;
 
-  if (!row) {
+  if (!row || (Boolean(row.is_hidden) && (req as AuthedRequest).user?.role !== 'admin')) {
     res.status(404).json({ error: 'Product not found.' });
     return;
   }
@@ -366,13 +541,21 @@ app.get('/api/products/:slug', (req, res) => {
       `SELECT p.*, c.slug as category_slug, c.name as category_name
        FROM products p
        JOIN categories c ON c.id = p.category_id
-       WHERE p.category_id = ? AND p.id != ?
-       ORDER BY p.rating DESC, p.review_count DESC
-       LIMIT 4`
+       WHERE p.is_hidden = 0 AND p.category_id = ? AND p.id != ?
+       ORDER BY (CASE WHEN p.os_type != '' AND p.os_type = ? THEN 0 ELSE 1 END) ASC, ABS(p.price - ?) ASC, p.rating DESC
+       LIMIT 8`
     )
-    .all(row.category_id, row.id) as Record<string, unknown>[];
+    .all(row.category_id, row.id, row.os_type || '', Number(row.price || 0)) as Record<string, unknown>[];
 
-  res.json({ product, reviews, related: related.map(serializeProduct) });
+  const allRules = getAllProductCountryRulesGrouped();
+  const offers = db.prepare(`SELECT * FROM coupons WHERE active = 1 ORDER BY min_order ASC`).all();
+
+  res.json({
+    product,
+    reviews,
+    related: related.map((r) => serializeProduct(r, allRules.get(Number(r.id)))),
+    offers,
+  });
 });
 
 const reviewSchema = z.object({
@@ -529,8 +712,12 @@ app.post('/api/auth/login', rateLimit(20, 60_000), (req, res) => {
   }
   const session = createSession(row.id);
   setSessionCookie(res, session.token, session.expiresAt);
+  const serialized = serializeUserRow(row);
+  if (isAdminEmail(String(row.email))) {
+    serialized.role = 'admin';
+  }
   res.json({
-    user: serializeUserRow(row),
+    user: serialized,
     token: session.token,
   });
 });
@@ -829,7 +1016,8 @@ app.get('/api/wishlist', requireAuth, (req: AuthedRequest, res) => {
        ORDER BY w.created_at DESC`
     )
     .all(req.user!.id) as Record<string, unknown>[];
-  res.json({ items: rows.map(serializeProduct) });
+  const allRules = getAllProductCountryRulesGrouped();
+  res.json({ items: rows.map((r) => serializeProduct(r, allRules.get(Number(r.id)))) });
 });
 
 app.post('/api/wishlist/toggle', requireAuth, (req: AuthedRequest, res) => {
@@ -980,6 +1168,7 @@ const checkoutSchema = z.object({
   payment_method: z.enum(['cod', 'upi', 'card']),
   coupon_code: z.string().trim().max(30).optional().nullable(),
   save_address: z.boolean().optional().default(false),
+  idempotency_key: z.string().trim().min(8).max(80).optional(),
   items: z
     .array(
       z.object({
@@ -1005,6 +1194,19 @@ app.post('/api/orders', requireAuth, rateLimit(20, 60_000), (req: AuthedRequest,
       error: 'Delivery is currently unavailable to the selected country. Please choose a supported destination.',
     });
     return;
+  }
+
+  // Prevent duplicate orders from double-taps or network retries
+  if (data.idempotency_key) {
+    const prevOrder = db
+      .prepare(`SELECT * FROM orders WHERE idempotency_key = ? AND user_id = ?`)
+      .get(data.idempotency_key, req.user!.id) as Record<string, unknown> | undefined;
+    if (prevOrder) {
+      const items = db.prepare(`SELECT * FROM order_items WHERE order_id = ?`).all(prevOrder.id);
+      const payment = db.prepare(`SELECT * FROM payments WHERE order_id = ?`).get(prevOrder.id);
+      res.status(200).json({ order: { ...serializeOrderRow(prevOrder), items, payment }, deduplicated: true });
+      return;
+    }
   }
 
   try {
@@ -1071,7 +1273,7 @@ app.post('/api/orders', requireAuth, rateLimit(20, 60_000), (req: AuthedRequest,
         month: 'short',
         year: 'numeric',
       });
-      const paymentStatus = data.payment_method === 'cod' ? 'Pay on Delivery' : 'Paid (Demo)';
+      const paymentStatus = data.payment_method === 'cod' ? 'Pay on Delivery' : 'Pending Verification';
       const locationJson =
         data.location && data.location.consentGiven ? JSON.stringify(data.location) : null;
 
@@ -1083,8 +1285,8 @@ app.post('/api/orders', requireAuth, rateLimit(20, 60_000), (req: AuthedRequest,
             street, city, state, pin_code, notes,
             payment_method, payment_status,
             subtotal, product_savings, coupon_code, coupon_discount,
-            delivery_charge, total_amount, status, estimated_delivery
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Order Placed', ?)`
+            delivery_charge, total_amount, status, estimated_delivery, idempotency_key
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Order Placed', ?, ?)`
         )
         .run(
           orderNum,
@@ -1109,7 +1311,8 @@ app.post('/api/orders', requireAuth, rateLimit(20, 60_000), (req: AuthedRequest,
           pricing.coupon_discount,
           pricing.delivery_charge,
           pricing.total_amount,
-          estDate
+          estDate,
+          data.idempotency_key ?? null
         );
 
       const orderId = Number(insertOrder.lastInsertRowid);
@@ -1263,6 +1466,13 @@ app.post('/api/contact', rateLimit(10, 60_000), (req, res) => {
     parsed.data.message
   );
   res.status(201).json({ message: 'Message received. Our team will respond within 24 hours.' });
+});
+
+registerAdminRoutes(app, serializeProduct, serializeOrderRow, serializeUserRow);
+
+// Return JSON 404 for unknown /api/* routes instead of SPA HTML
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
 });
 
 // Error handler for API

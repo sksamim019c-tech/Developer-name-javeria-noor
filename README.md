@@ -28,9 +28,30 @@ npm run build
 npm start
 ```
 
-## Firebase Console Setup (`online-earning-platform-26025`)
-1. Open **Firebase Console → Firestore Database → Rules**, paste the contents of `firestore.rules`, and click **Publish**.
-2. Open **Firebase Console → Authentication → Settings → Authorized domains** and make sure your preview/production hostnames are listed.
+## Firebase Setup — Spark Free Plan (`online-earning-platform-26025`)
+This website and the **EarnShop Admin APK** share the same Firestore `(default)` database in Firebase project **`online-earning-platform-26025`** using strictly free **Firebase Spark Plan** client SDK features (no Cloud Functions, no `firebase-admin`).
+
+### 1. Required Firebase Configuration Files
+- **Website (already configured):** `src/firebase.ts` contains the web app configuration for `online-earning-platform-26025`.
+- **Firestore Rules (publish manually):** Copy the entire contents of `firestore.rules` into **Firebase Console → Firestore Database → Rules** and click **Publish**.
+- **EarnShop Admin APK:** Download `google-services.json` from **Firebase Console → Project Settings → Your apps → Android app** and place it in your Android project at **`app/google-services.json`**. Add your APK's **SHA-1 / SHA-256** fingerprints in Firebase Project Settings if using Google Sign-In in the APK.
+
+### 2. Authorize Website Domains for Google Sign-In
+Open **Firebase Console → Authentication → Settings → Authorized domains** and add:
+- `ais-dev-3gjfemue6nvvjqawfrt2da-499855618714.asia-northeast1.run.app`
+- `ais-pre-3gjfemue6nvvjqawfrt2da-499855618714.asia-northeast1.run.app`
+- Plus your custom domain when deployed.
+
+### 3. Authorized Admin Accounts
+- Owner email `786973chanda@gmail.com` (verified via Google Sign-In) is authorized in `firestore.rules`.
+- To add another admin (for EarnShop Admin APK or Cloud Sync), create an empty document at **`/admins/{USER_UID}`** in **Firebase Console → Firestore Database**.
+
+### 4. Shared Firestore Collections
+- `/products/{productId}` — Public read; Admin-only create/update/delete. Changes sync live to the website via `onSnapshot`. Supports both LUXORA snake_case fields (`name`, `price`, `original_price`, `image_url`, `category_slug`, `is_hidden`, `is_deleted`) and common EarnShop APK fields (`title`, `salePrice`, `mrp`, `imageUrl`, `image`, `category`, `active`, `hidden`, `deleted`).
+- `/orders/{orderId}` — Customers read/create their own orders and cancel before shipping; Admins read all orders and update `status` live.
+- `/users/{userId}` — Private customer profiles; customers cannot modify `role`, `earnings`, or `balance`.
+- `/admins/{uid}` — Admin UID allowlist (managed exclusively in Firebase Console).
+- `/test/connection` — Zero-PII health probe (`get` only).
 
 ## Demo Coupons
 - `LUXORA20` — 20% off orders above ₹1,999 (max ₹1,500 off)
@@ -41,6 +62,6 @@ npm start
 ## Security Safeguards
 - Passwords hashed with Node.js `crypto.scrypt` + per-user random salt and verified with `timingSafeEqual`.
 - Parameterized prepared SQLite queries (`?` placeholders) everywhere.
-- Firestore rules restrict customers strictly to their own profile and orders; `earnings`, `balance`, `role`, order totals, and non-cancel statuses cannot be altered from clients.
-- No admin panel, admin login, or admin permissions exist in this storefront.
+- Hardened Firestore RBAC rules protect `/products`, `/orders`, `/users`, and `/admins` — only verified authorized admins can manage products and order statuses.
 - No real banking or payment card credentials are collected.
+

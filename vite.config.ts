@@ -45,6 +45,29 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      fs: {
+        strict: true,
+        allow: [
+          path.resolve(__dirname, 'src'),
+          path.resolve(__dirname, 'public'),
+          path.resolve(__dirname, 'index.html'),
+          path.resolve(__dirname, 'node_modules'),
+        ],
+        deny: [
+          '**/data/**',
+          '**/backups/**',
+          '**/server/**',
+          '**/*.db',
+          '**/*.db-wal',
+          '**/*.db-shm',
+          '**/*.db-journal',
+          '**/*.sqlite*',
+          '**/.env*',
+          '**/*.rules',
+          '**/*.pem',
+          '**/*.key',
+        ],
+      },
     },
   };
 });

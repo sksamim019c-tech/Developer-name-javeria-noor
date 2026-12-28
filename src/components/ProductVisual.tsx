@@ -34,9 +34,10 @@ export function ProductVisual({
           alt={alt}
           referrerPolicy="no-referrer"
           loading="lazy"
+          decoding="async"
           onError={() => setImgFailed(true)}
           style={{ objectPosition: imagePosition }}
-          className={`w-full h-full object-cover transition-transform duration-500 ease-out ${
+          className={`w-full h-full ${visualKind === 'phone' ? 'object-contain p-2' : 'object-cover'} transition-transform duration-500 ease-out ${
             subtleZoom ? 'group-hover:scale-105' : ''
           }`}
         />

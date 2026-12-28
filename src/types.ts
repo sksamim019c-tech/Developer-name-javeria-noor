@@ -13,6 +13,33 @@ export interface ColorOption {
   hex: string;
 }
 
+export interface ProductCountryRule {
+  product_id: number;
+  country_code: string;
+  local_price: number | null;
+  local_original_price: number | null;
+  available: number;
+  offer_note: string;
+}
+
+export interface CountryConfig {
+  code: string;
+  name: string;
+  flag: string;
+  dial_code: string;
+  currency: string;
+  currency_symbol: string;
+  rate_from_inr: number;
+  shipping_inr: number;
+  free_shipping_above_inr: number;
+  delivery_days: string;
+  timezone: string;
+  offer_headline: string;
+  offer_code: string;
+  available: number;
+  sort_order: number;
+}
+
 export interface Product {
   id: number;
   sku: string;
@@ -44,7 +71,29 @@ export interface Product {
   is_featured: boolean;
   is_bestseller: boolean;
   is_new_arrival: boolean;
+  brand?: string;
+  os_type?: 'android' | 'ios' | '';
+  ram_gb?: number;
+  storage_gb?: number;
+  gallery?: string[];
+  frames_360?: string[];
+  model_3d_url?: string | null;
+  is_hidden?: boolean;
+  is_deleted?: boolean;
+  offer_terms?: string;
+  country_rules?: Record<string, ProductCountryRule>;
+  firestoreId?: string;
+  source?: 'sqlite' | 'firestore';
   created_at: string;
+}
+
+export interface StoreSettings {
+  enable_similar_products: boolean;
+  enable_more_offers: boolean;
+  enable_animations: boolean;
+  enable_country_bar?: boolean;
+  animation_speed?: 'subtle' | 'normal' | 'reduced';
+  mobile_offers_headline: string;
 }
 
 export interface Review {
@@ -126,6 +175,7 @@ export interface Coupon {
   discount_value: number;
   min_order: number;
   max_discount: number;
+  country_codes?: string;
 }
 
 export interface CartItem {
@@ -209,11 +259,13 @@ export interface Order {
 export type AppView =
   | 'home'
   | 'shop'
+  | 'mobiles'
   | 'product'
   | 'cart'
   | 'checkout'
   | 'order-confirmation'
   | 'dashboard'
+  | 'admin'
   | 'about';
 
 export type DashboardTab =
@@ -224,3 +276,42 @@ export type DashboardTab =
   | 'cart'
   | 'addresses'
   | 'settings';
+
+export interface AdminCustomer {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+  role: 'customer' | 'admin' | string;
+  country: string;
+  country_code: string;
+  city: string;
+  state: string;
+  order_count: number;
+  total_spent: number;
+  created_at: string;
+}
+
+export interface AdminPayment {
+  id: number;
+  order_id: number;
+  order_number: string;
+  customer_name: string;
+  email: string;
+  currency: string;
+  order_status: string;
+  transaction_ref: string;
+  method: string;
+  amount: number;
+  status: string;
+  demo_note: string;
+  created_at: string;
+}
+
+export interface AdminSystemInfo {
+  engine: string;
+  journalMode: string;
+  sourceOfTruth: string;
+  counts: Record<string, number>;
+  backups: { filename: string; sizeBytes: number; modifiedAt: string }[];
+}

@@ -172,6 +172,42 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
   next();
 }
 
+export function isAdminEmail(email: string): boolean {
+  const configured = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (configured.length === 0) return false;
+  return configured.includes(email.trim().toLowerCase());
+}
+
+export function isUserAdmin(user?: AuthenticatedUser): boolean {
+  if (!user) return false;
+  return user.role === 'admin' || isAdminEmail(user.email);
+}
+
+export function getAdminAccountCount(): number {
+  const row = db.prepare(`SELECT COUNT(*) as c FROM users WHERE role = 'admin'`).get() as { c: number };
+  return Number(row?.c || 0);
+}
+
+export function canBootstrapAdmin(): boolean {
+  const envConfigured = Boolean((process.env.ADMIN_EMAILS || '').trim());
+  return !envConfigured && getAdminAccountCount() === 0;
+}
+
+export function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!req.user) {
+    res.status(401).json({ error: 'Admin sign-in required.' });
+    return;
+  }
+  if (!isUserAdmin(req.user)) {
+    res.status(403).json({ error: 'Access denied. Only authorized admin accounts can access this panel.' });
+    return;
+  }
+  next();
+}
+
 export function verifyCsrfHeader(req: Request, res: Response, next: NextFunction) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
     next();

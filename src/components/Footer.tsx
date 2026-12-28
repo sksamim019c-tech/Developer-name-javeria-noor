@@ -118,13 +118,13 @@ export function Footer({ onNavigate, onSelectCategory }: FooterProps) {
             Categories
           </h3>
           <ul className="space-y-2 text-xs text-[#655B7E] dark:text-[#B3A8CE]">
-            {['fashion', 'electronics', 'mobile-accessories', 'home-kitchen'].map((slug) => (
+            {['pakistani-fashion', 'indian-fashion', 'western-fashion', 'mobiles', 'electronics'].map((slug) => (
               <li key={slug}>
                 <button
                   onClick={() => onSelectCategory(slug)}
                   className="hover:text-[#5B3A9E] dark:hover:text-white capitalize transition-colors cursor-pointer"
                 >
-                  {slug.replace('-', ' & ')}
+                  {slug.replace(/-/g, ' ')}
                 </button>
               </li>
             ))}
@@ -136,6 +136,11 @@ export function Footer({ onNavigate, onSelectCategory }: FooterProps) {
             Explore
           </h3>
           <ul className="space-y-2 text-xs text-[#655B7E] dark:text-[#B3A8CE]">
+            <li>
+              <button onClick={() => onNavigate('mobiles')} className="hover:text-[#5B3A9E] dark:hover:text-white cursor-pointer">
+                Mobiles (iPhone &amp; Android)
+              </button>
+            </li>
             <li>
               <button onClick={() => onNavigate('shop')} className="hover:text-[#5B3A9E] dark:hover:text-white cursor-pointer">
                 All Products
@@ -154,6 +159,11 @@ export function Footer({ onNavigate, onSelectCategory }: FooterProps) {
             <li>
               <button onClick={() => onNavigate('about')} className="hover:text-[#5B3A9E] dark:hover:text-white cursor-pointer">
                 College Project Docs &amp; Contact
+              </button>
+            </li>
+            <li>
+              <button onClick={() => onNavigate('admin')} className="hover:text-[#5B3A9E] dark:hover:text-white cursor-pointer font-semibold">
+                Admin Console
               </button>
             </li>
           </ul>

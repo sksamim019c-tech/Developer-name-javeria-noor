@@ -24,7 +24,8 @@ import {
 } from '../data/countries';
 import {
   cancelFirestoreOrder,
-  getFirestoreUserOrders,
+  FIRESTORE_SYNC_ENABLED,
+  subscribeFirestoreUserOrders,
   updateFirestoreUserProfile,
 } from '../firebase';
 import { CountrySelector } from './CountrySelector';
@@ -80,6 +81,7 @@ export function CustomerDashboard({
   const [orders, setOrders] = useState<Order[]>([]);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [ordersError, setOrdersError] = useState('');
 
   // International Profile form
   const [profName, setProfName] = useState(user.name);
@@ -113,7 +115,7 @@ export function CustomerDashboard({
 
   const [selectedOrderNum, setSelectedOrderNum] = useState('');
 
-  const isGoogleUser = user.authProvider === 'google' && Boolean(user.uid);
+  const isGoogleUser = FIRESTORE_SYNC_ENABLED && user.authProvider === 'google' && Boolean(user.uid);
 
   useEffect(() => {
     setProfName(user.name);
@@ -127,20 +129,28 @@ export function CustomerDashboard({
   }, [user]);
 
   useEffect(() => {
+    setOrdersError('');
     if (isGoogleUser && user.uid) {
       setLoadingOrders(true);
-      getFirestoreUserOrders(user.uid)
-        .then((list) => {
+      const unsub = subscribeFirestoreUserOrders(
+        user.uid,
+        (list) => {
           setOrders(list);
           if (list.length > 0) {
             setSelectedOrderNum((prev) => prev || list[0].order_number);
           }
-        })
-        .catch(() => {
-          setOrders([]);
-        })
-        .finally(() => setLoadingOrders(false));
-      return;
+          setLoadingOrders(false);
+        },
+        (errMsg) => {
+          setOrdersError(
+            errMsg.toLowerCase().includes('permission')
+              ? 'Firestore permissions blocked order history. Please publish the updated firestore.rules in Firebase Console (online-earning-platform-26025).'
+              : errMsg
+          );
+          setLoadingOrders(false);
+        }
+      );
+      return unsub;
     }
 
     setLoadingOrders(true);
@@ -254,7 +264,7 @@ export function CustomerDashboard({
 
   async function cancelOrder(order: Order) {
     try {
-      if (order.source === 'firestore' || isGoogleUser) {
+      if (FIRESTORE_SYNC_ENABLED && (order.source === 'firestore' || isGoogleUser)) {
         await cancelFirestoreOrder(String(order.id));
         setOrders((prev) =>
           prev.map((o) => (o.id === order.id ? { ...o, status: 'Cancelled' } : o))
@@ -541,9 +551,22 @@ export function CustomerDashboard({
 
           {activeTab === 'orders' && (
             <div className="space-y-4">
-              <h2 className="text-base font-semibold text-[#1F1733] dark:text-white">
-                Order History
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-[#1F1733] dark:text-white">
+                  Order History
+                </h2>
+                {isGoogleUser && (
+                  <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    Live Firestore Sync
+                  </span>
+                )}
+              </div>
+              {ordersError && (
+                <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{ordersError}</span>
+                </div>
+              )}
               {loadingOrders ? (
                 <div className="h-32 rounded-xl bg-[#F3EFFA] dark:bg-[#21193A] animate-pulse" />
               ) : orders.length === 0 ? (

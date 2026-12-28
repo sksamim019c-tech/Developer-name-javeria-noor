@@ -1,11 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 import { apiRequest, setAuthToken } from './api';
-import { auth, ensureFirestoreUserProfile, signOutFromFirebase } from './firebase';
-import { getCountryByCode, type CountryOption } from './data/countries';
+import {
+  auth,
+  ensureFirestoreUserProfile,
+  FIRESTORE_SYNC_ENABLED,
+  signOutFromFirebase,
+  subscribeFirestoreProducts,
+} from './firebase';
+import {
+  COUNTRIES,
+  detectCountryFromBrowserTimezone,
+  getCountryByCode,
+  mergeServerCountries,
+  type CountryOption,
+} from './data/countries';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
+import { CountryBar } from './components/CountryBar';
 import { HomeView } from './components/HomeView';
 import { CatalogView } from './components/CatalogView';
 import { ProductDetailView } from './components/ProductDetailView';
@@ -18,6 +31,8 @@ import { AuthModal } from './components/AuthModal';
 import { QuickViewModal } from './components/QuickViewModal';
 import { Footer } from './components/Footer';
 import { MobileBottomNav } from './components/MobileBottomNav';
+import { MobilesView } from './components/MobilesView';
+import { AdminPanel } from './components/AdminPanel';
 import type {
   AppView,
   Banner,
@@ -28,6 +43,7 @@ import type {
   Order,
   Product,
   Review,
+  StoreSettings,
   User,
 } from './types';
 
@@ -51,14 +67,18 @@ export default function App() {
     }
   });
 
+  const [countries, setCountries] = useState<CountryOption[]>(COUNTRIES);
   const [country, setCountry] = useState<CountryOption>(() => {
     try {
       const saved = localStorage.getItem(COUNTRY_KEY);
-      return getCountryByCode(saved || 'IN');
+      if (saved) return getCountryByCode(saved);
+      return getCountryByCode(detectCountryFromBrowserTimezone());
     } catch {
       return getCountryByCode('IN');
     }
   });
+  const countryCodeRef = useRef(country.code);
+  countryCodeRef.current = country.code;
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -84,19 +104,44 @@ export default function App() {
   const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [highlightReviews, setHighlightReviews] = useState<Review[]>([]);
+  const [settings, setSettings] = useState<StoreSettings>({
+    enable_similar_products: true,
+    enable_more_offers: true,
+    enable_animations: true,
+    enable_country_bar: true,
+    animation_speed: 'normal',
+    mobile_offers_headline: 'Genuine Bank, Exchange & No-Cost EMI Deals',
+  });
   const [bootLoading, setBootLoading] = useState(true);
   const [catalogLoading, setCatalogLoading] = useState(false);
+  const [firestoreProducts, setFirestoreProducts] = useState<Product[]>([]);
+  const [firestoreSyncError, setFirestoreSyncError] = useState('');
 
-  // Navigation & filters
-  const [view, setView] = useState<AppView>('home');
+  // Navigation & filters (remember last browsing view + scroll position!)
+  const [view, setView] = useState<AppView>(() =>
+    typeof window !== 'undefined' &&
+    (window.location.search.includes('admin=1') || window.location.pathname.replace(/\/+$/, '') === '/admin')
+      ? 'admin'
+      : 'home'
+  );
   const [selectedProductSlug, setSelectedProductSlug] = useState<string>('');
+  const lastListViewRef = useRef<AppView>('shop');
+  const savedScrollRef = useRef<number>(0);
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [dashboardTab, setDashboardTab] = useState<DashboardTab>('profile');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
+  const [authModalOpen, setAuthModalOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const p = window.location.pathname.replace(/\/+$/, '');
+    return p === '/login' || p === '/signup' || p === '/register';
+  });
+  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>(() => {
+    if (typeof window === 'undefined') return 'login';
+    const p = window.location.pathname.replace(/\/+$/, '');
+    return p === '/signup' || p === '/register' ? 'register' : 'login';
+  });
   const [pendingCheckoutAfterAuth, setPendingCheckoutAfterAuth] = useState(false);
 
   const [category, setCategory] = useState('all');
@@ -124,25 +169,76 @@ export default function App() {
     }, 3000);
   }, []);
 
+  const refreshStorefront = useCallback(async (overrideCountryCode?: string) => {
+    const activeCode = (overrideCountryCode || countryCodeRef.current || 'IN').toUpperCase();
+    const qs = encodeURIComponent(activeCode);
+    const [banRes, catRes, prodRes, coupRes, revRes, setRes, countryRes] = await Promise.all([
+      apiRequest<{ banners: Banner[] }>('/api/banners'),
+      apiRequest<{ categories: Category[] }>('/api/categories'),
+      apiRequest<{ products: Product[] }>(`/api/products?country=${qs}`),
+      apiRequest<{ coupons: Coupon[] }>(`/api/coupons?country=${qs}`),
+      apiRequest<{ reviews: Review[] }>('/api/reviews/highlights'),
+      apiRequest<{ settings: StoreSettings }>('/api/settings').catch(() => null),
+      apiRequest<{
+        countries: Array<{
+          code: string;
+          name: string;
+          flag: string;
+          dial_code: string;
+          currency: string;
+          currency_symbol: string;
+          rate_from_inr: number;
+          shipping_inr: number;
+          free_shipping_above_inr: number;
+          delivery_days: string;
+          timezone: string;
+          offer_headline: string;
+          offer_code: string;
+          available: number;
+        }>;
+      }>('/api/countries').catch(() => null),
+    ]);
+    setBanners(banRes.banners);
+    setCategories(catRes.categories);
+    setAllProducts(prodRes.products);
+    setCatalogProducts(prodRes.products);
+    setCoupons(coupRes.coupons);
+    setHighlightReviews(revRes.reviews);
+    if (setRes?.settings) setSettings(setRes.settings);
+    if (countryRes?.countries?.length) {
+      const merged = mergeServerCountries(countryRes.countries);
+      setCountries(merged);
+      setCountry((curr) => getCountryByCode(curr.code, merged));
+    }
+  }, []);
+
+  // Refresh country-filtered products & coupons whenever user changes country
+  const initialCountryRef = useRef(country.code);
+  useEffect(() => {
+    if (bootLoading) return;
+    if (initialCountryRef.current === country.code) return;
+    initialCountryRef.current = country.code;
+    const qs = encodeURIComponent(country.code);
+    Promise.all([
+      apiRequest<{ products: Product[] }>(`/api/products?country=${qs}`),
+      apiRequest<{ coupons: Coupon[] }>(`/api/coupons?country=${qs}`),
+    ])
+      .then(([pRes, cRes]) => {
+        setAllProducts(pRes.products);
+        setCoupons(cRes.coupons);
+      })
+      .catch(() => {});
+  }, [country.code, bootLoading]);
+
   // Load initial public storefront + session check
   useEffect(() => {
     let active = true;
     Promise.all([
-      apiRequest<{ banners: Banner[] }>('/api/banners'),
-      apiRequest<{ categories: Category[] }>('/api/categories'),
-      apiRequest<{ products: Product[] }>('/api/products'),
-      apiRequest<{ coupons: Coupon[] }>('/api/coupons'),
-      apiRequest<{ reviews: Review[] }>('/api/reviews/highlights'),
+      refreshStorefront(),
       apiRequest<{ user: User | null }>('/api/auth/me').catch(() => ({ user: null })),
     ])
-      .then(async ([banRes, catRes, prodRes, coupRes, revRes, meRes]) => {
+      .then(async ([, meRes]) => {
         if (!active) return;
-        setBanners(banRes.banners);
-        setCategories(catRes.categories);
-        setAllProducts(prodRes.products);
-        setCatalogProducts(prodRes.products);
-        setCoupons(coupRes.coupons);
-        setHighlightReviews(revRes.reviews);
         setUser(meRes.user);
         if (meRes.user?.country_code) {
           setCountry(getCountryByCode(meRes.user.country_code));
@@ -174,10 +270,11 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshStorefront]);
 
-  // Persist Firebase Google Auth sessions across refreshes
+  // Persist Firebase Google Auth sessions only when Firestore sync is explicitly enabled
   useEffect(() => {
+    if (!FIRESTORE_SYNC_ENABLED) return;
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) return;
       try {
@@ -225,6 +322,25 @@ export default function App() {
     return unsubscribe;
   }, []);
 
+  // Real-time Firestore /products sync only runs when explicitly enabled (SQLite is the active source of truth)
+  useEffect(() => {
+    if (!FIRESTORE_SYNC_ENABLED) {
+      setFirestoreProducts([]);
+      setFirestoreSyncError('');
+      return;
+    }
+    const unsubscribe = subscribeFirestoreProducts(
+      (list) => {
+        setFirestoreProducts(list);
+        setFirestoreSyncError('');
+      },
+      (msg) => {
+        setFirestoreSyncError(msg);
+      }
+    );
+    return unsubscribe;
+  }, []);
+
   // Persist guest / Google cart & wishlist locally
   useEffect(() => {
     if ((!user || user.authProvider === 'google') && !bootLoading) {
@@ -250,6 +366,7 @@ export default function App() {
     if (maxPrice) params.set('maxPrice', maxPrice);
     if (minRating) params.set('minRating', minRating);
     if (sortBy) params.set('sort', sortBy);
+    params.set('country', country.code);
 
     setCatalogLoading(true);
     const timer = setTimeout(() => {
@@ -267,7 +384,7 @@ export default function App() {
       active = false;
       clearTimeout(timer);
     };
-  }, [view, category, collection, gender, searchQuery, minPrice, maxPrice, minRating, sortBy]);
+  }, [view, category, collection, gender, searchQuery, minPrice, maxPrice, minRating, sortBy, country.code]);
 
   const scrollTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -277,6 +394,10 @@ export default function App() {
   };
 
   const handleSelectCategory = (slug: string) => {
+    if (slug === 'mobiles') {
+      navigate('mobiles');
+      return;
+    }
     setCategory(slug);
     setCollection('');
     setSearchQuery('');
@@ -291,8 +412,21 @@ export default function App() {
   };
 
   const handleOpenProduct = (slug: string) => {
+    if (view === 'home' || view === 'shop' || view === 'mobiles') {
+      lastListViewRef.current = view;
+      savedScrollRef.current = window.scrollY;
+    }
     setSelectedProductSlug(slug);
     navigate('product');
+  };
+
+  const handleBackFromProduct = () => {
+    const target = lastListViewRef.current || 'shop';
+    const y = savedScrollRef.current || 0;
+    setView(target);
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: y, behavior: 'auto' });
+    });
   };
 
   const handleClearFilters = () => {
@@ -542,21 +676,141 @@ export default function App() {
     } catch {
       // ignore
     }
-    apiRequest<{ products: Product[] }>('/api/products')
+    apiRequest<{ products: Product[] }>(`/api/products?country=${encodeURIComponent(country.code)}`)
       .then((res) => setAllProducts(res.products))
       .catch(() => {});
     navigate('order-confirmation');
     showToast(`Order ${order.order_number} confirmed!`);
   };
 
+  // Merge live Firestore /products on top of SQLite storefront (additions, edits, hides, deletes)
+  const mergedAllProducts = useMemo(() => {
+    if (firestoreProducts.length === 0) return allProducts;
+
+    const fsBySlug = new Map<string, Product>();
+    const fsBySku = new Map<string, Product>();
+    for (const fp of firestoreProducts) {
+      if (fp.slug) fsBySlug.set(fp.slug.toLowerCase(), fp);
+      if (fp.sku) fsBySku.set(fp.sku.toLowerCase(), fp);
+    }
+
+    const matchedFsKeys = new Set<string>();
+    const result: Product[] = [];
+
+    for (const base of allProducts) {
+      const override =
+        fsBySlug.get(base.slug.toLowerCase()) || fsBySku.get(base.sku.toLowerCase());
+      if (override) {
+        if (override.firestoreId) matchedFsKeys.add(override.firestoreId);
+        if (override.is_deleted || override.is_hidden) continue;
+        const countryRule = override.country_rules?.[country.code] || base.country_rules?.[country.code];
+        if (countryRule && countryRule.available === 0) continue;
+        result.push({
+          ...base,
+          ...override,
+          id: base.id,
+          firestoreId: override.firestoreId,
+          source: 'firestore',
+          frames_360: override.frames_360?.length ? override.frames_360 : base.frames_360,
+          country_rules: override.country_rules || base.country_rules,
+        });
+      } else {
+        result.push(base);
+      }
+    }
+
+    const brandNew: Product[] = [];
+    for (const fp of firestoreProducts) {
+      if (fp.firestoreId && matchedFsKeys.has(fp.firestoreId)) continue;
+      if (fp.is_deleted || fp.is_hidden) continue;
+      const countryRule = fp.country_rules?.[country.code];
+      if (countryRule && countryRule.available === 0) continue;
+      brandNew.push(fp);
+    }
+
+    return [...brandNew, ...result];
+  }, [allProducts, firestoreProducts, country.code]);
+
+  const mergedCatalogProducts = useMemo(() => {
+    if (firestoreProducts.length === 0) return catalogProducts;
+
+    const fsBySlug = new Map<string, Product>();
+    const fsBySku = new Map<string, Product>();
+    for (const fp of firestoreProducts) {
+      if (fp.slug) fsBySlug.set(fp.slug.toLowerCase(), fp);
+      if (fp.sku) fsBySku.set(fp.sku.toLowerCase(), fp);
+    }
+
+    const matchedFsKeys = new Set<string>();
+    const baseList: Product[] = [];
+
+    for (const base of catalogProducts) {
+      const override =
+        fsBySlug.get(base.slug.toLowerCase()) || fsBySku.get(base.sku.toLowerCase());
+      if (override) {
+        if (override.firestoreId) matchedFsKeys.add(override.firestoreId);
+        if (override.is_deleted || override.is_hidden) continue;
+        const countryRule = override.country_rules?.[country.code] || base.country_rules?.[country.code];
+        if (countryRule && countryRule.available === 0) continue;
+        baseList.push({
+          ...base,
+          ...override,
+          id: base.id,
+          firestoreId: override.firestoreId,
+          source: 'firestore',
+          frames_360: override.frames_360?.length ? override.frames_360 : base.frames_360,
+          country_rules: override.country_rules || base.country_rules,
+        });
+      } else {
+        baseList.push(base);
+      }
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    const minP = minPrice ? Number(minPrice) : null;
+    const maxP = maxPrice ? Number(maxPrice) : null;
+    const minR = minRating ? Number(minRating) : null;
+
+    const addedMatches: Product[] = [];
+    for (const fp of firestoreProducts) {
+      if (fp.firestoreId && matchedFsKeys.has(fp.firestoreId)) continue;
+      if (fp.is_deleted || fp.is_hidden) continue;
+      const countryRule = fp.country_rules?.[country.code];
+      if (countryRule && countryRule.available === 0) continue;
+      if (category && category !== 'all' && fp.category_slug !== category) continue;
+      if (collection && !(fp.collection_tags || []).includes(collection)) continue;
+      if (gender && gender !== 'All' && fp.gender !== gender && fp.gender !== 'Unisex') continue;
+      if (q) {
+        const hay = `${fp.name} ${fp.category_name} ${fp.brand || ''} ${fp.sku} ${fp.short_description}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      if (minP !== null && Number.isFinite(minP) && fp.price < minP) continue;
+      if (maxP !== null && Number.isFinite(maxP) && fp.price > maxP) continue;
+      if (minR !== null && Number.isFinite(minR) && fp.rating < minR) continue;
+      addedMatches.push(fp);
+    }
+
+    return [...addedMatches, ...baseList];
+  }, [catalogProducts, firestoreProducts, country.code, category, collection, gender, searchQuery, minPrice, maxPrice, minRating]);
+
+  const selectedFallbackProduct = useMemo(() => {
+    if (!selectedProductSlug) return null;
+    const target = selectedProductSlug.toLowerCase();
+    return (
+      mergedAllProducts.find((p) => p.slug.toLowerCase() === target) ||
+      firestoreProducts.find((p) => p.slug.toLowerCase() === target && !p.is_deleted) ||
+      null
+    );
+  }, [selectedProductSlug, mergedAllProducts, firestoreProducts]);
+
   const cartCount = cartItems.reduce((sum, i) => sum + i.quantity, 0);
   const featuredProducts = useMemo(
-    () => allProducts.filter((p) => p.is_featured),
-    [allProducts]
+    () => mergedAllProducts.filter((p) => p.is_featured),
+    [mergedAllProducts]
   );
   const wishlistProducts = useMemo(
-    () => allProducts.filter((p) => wishlistIds.has(p.id)),
-    [allProducts, wishlistIds]
+    () => mergedAllProducts.filter((p) => wishlistIds.has(p.id)),
+    [mergedAllProducts, wishlistIds]
   );
 
   const openWishlist = () => {
@@ -580,7 +834,10 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex bg-[#FDFCFF] dark:bg-[#110D1F] text-[#1E1733] dark:text-[#F4F1FA] overflow-x-hidden">
+    <div
+      data-motion={settings.enable_animations ? settings.animation_speed || 'normal' : 'off'}
+      className="min-h-screen flex bg-[#FDFCFF] dark:bg-[#110D1F] text-[#1E1733] dark:text-[#F4F1FA] overflow-x-hidden"
+    >
       <Sidebar
         categories={categories}
         activeCategory={category}
@@ -597,6 +854,13 @@ export default function App() {
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
+        {settings.enable_country_bar !== false && (
+          <CountryBar
+            country={country}
+            countries={countries}
+            onCountryChange={setCountry}
+          />
+        )}
         <Header
           currentView={view}
           searchQuery={searchQuery}
@@ -624,6 +888,7 @@ export default function App() {
           darkMode={darkMode}
           onToggleDark={() => setDarkMode((d) => !d)}
           country={country}
+          countries={countries}
           onCountryChange={setCountry}
         />
 
@@ -633,7 +898,8 @@ export default function App() {
               banners={banners}
               categories={categories}
               featuredProducts={featuredProducts}
-              allProducts={allProducts}
+              allProducts={mergedAllProducts}
+              coupons={coupons}
               reviews={highlightReviews}
               loading={bootLoading}
               country={country}
@@ -654,7 +920,7 @@ export default function App() {
           {view === 'shop' && (
             <CatalogView
               categories={categories}
-              products={catalogProducts}
+              products={mergedCatalogProducts}
               loading={catalogLoading || bootLoading}
               country={country}
               wishlistIds={wishlistIds}
@@ -682,18 +948,48 @@ export default function App() {
             />
           )}
 
+          {view === 'mobiles' && (
+            <MobilesView
+              products={mergedAllProducts}
+              coupons={coupons}
+              settings={settings}
+              country={country}
+              loading={bootLoading}
+              wishlistIds={wishlistIds}
+              onOpenProduct={handleOpenProduct}
+              onToggleWishlist={handleToggleWishlist}
+              onAddToCart={(p, c, s) => handleAddToCart(p, c, s, 1, true)}
+            />
+          )}
+
           {view === 'product' && selectedProductSlug && (
             <ProductDetailView
               slug={selectedProductSlug}
+              fallbackProduct={selectedFallbackProduct}
               user={user}
               country={country}
+              settings={settings}
               wishlistIds={wishlistIds}
-              onBack={() => navigate('shop')}
+              onBack={handleBackFromProduct}
               onOpenProduct={handleOpenProduct}
               onAddToCart={(p, c, s, q) => handleAddToCart(p, c, s, q, true)}
               onBuyNow={handleBuyNow}
               onToggleWishlist={handleToggleWishlist}
               onQuickView={setQuickViewProduct}
+            />
+          )}
+
+          {view === 'admin' && (
+            <AdminPanel
+              user={user}
+              sqliteProducts={allProducts}
+              firestoreProducts={firestoreProducts}
+              firestoreSyncError={firestoreSyncError}
+              onUserUpdated={setUser}
+              onStorefrontChanged={() => {
+                void refreshStorefront();
+              }}
+              onBackToStore={() => navigate('home')}
             />
           )}
 
@@ -801,6 +1097,7 @@ export default function App() {
           setPendingCheckoutAfterAuth(false);
         }}
         onAuthenticated={handleAuthenticated}
+        onAuthWarning={(msg) => showToast(msg, 'error')}
       />
 
       <div className="fixed bottom-16 lg:bottom-6 right-4 z-50 flex flex-col gap-2 pointer-events-none">

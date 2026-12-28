@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Shirt,
   Headphones,
@@ -13,17 +14,25 @@ import {
   Crown,
   Flame,
   Gem,
+  Tag,
+  Check,
+  Copy,
+  Smile,
+  Briefcase,
+  Footprints,
+  Watch,
 } from 'lucide-react';
 import { HeroCarousel } from './HeroCarousel';
 import { ProductCard, ProductCardSkeleton } from './ProductCard';
 import { COUNTRIES, type CountryOption } from '../data/countries';
-import type { Banner, Category, Product, Review } from '../types';
+import type { Banner, Category, Coupon, Product, Review } from '../types';
 
 interface HomeViewProps {
   banners: Banner[];
   categories: Category[];
   featuredProducts: Product[];
   allProducts: Product[];
+  coupons?: Coupon[];
   reviews: Review[];
   loading: boolean;
   country?: CountryOption;
@@ -47,10 +56,146 @@ const CAT_ICONS: Record<string, typeof Shirt> = {
   ShoppingBag,
   BookOpen,
   Dumbbell,
+  Smile,
+  Briefcase,
+  Footprints,
+  Watch,
 };
+
+const CATEGORY_ROW_ORDER = [
+  'pakistani-fashion',
+  'indian-fashion',
+  'western-fashion',
+  'mobiles',
+  'kids-wear',
+  'gents-wear',
+  'shoes-footwear',
+  'accessories',
+  'electronics',
+  'fashion',
+  'mobile-accessories',
+  'home-kitchen',
+  'beauty-personal-care',
+  'grocery',
+  'books-stationery',
+  'sports-fitness',
+];
+
+const HOME_INTERLEAVE_ORDER = [
+  'pakistani-fashion',
+  'indian-fashion',
+  'western-fashion',
+  'mobiles',
+  'kids-wear',
+  'gents-wear',
+  'shoes-footwear',
+  'accessories',
+  'electronics',
+  'fashion',
+  'beauty-personal-care',
+  'home-kitchen',
+  'mobile-accessories',
+  'grocery',
+  'books-stationery',
+  'sports-fitness',
+];
 
 function hasTag(p: Product, tag: string) {
   return (p.collection_tags || []).includes(tag);
+}
+
+/**
+ * Deterministic round-robin interleaver:
+ * - Groups products by category_slug
+ * - Inside each bucket, prefers products with real studio photos and higher ratings/reviews
+ * - Picks one item per category following preferredOrder so homepage sections always mix
+ *   clothing, kids, gents, footwear, accessories, mobiles & electronics
+ * - Avoids repeating the same image URL both within a section AND across homepage sections
+ *   via globalUsedImages whenever distinct photos exist
+ */
+function interleaveByCategory(
+  list: Product[],
+  preferredOrder: string[],
+  limit: number,
+  excludeIds?: Set<number>,
+  globalUsedImages?: Set<string>
+): Product[] {
+  const buckets = new Map<string, Product[]>();
+  const rankPool = excludeIds
+    ? list.filter((p) => !excludeIds.has(p.id))
+    : [...list];
+
+  const source = rankPool.length >= limit ? rankPool : [...list];
+
+  for (const p of source) {
+    const key = p.category_slug || 'other';
+    const arr = buckets.get(key) || [];
+    arr.push(p);
+    buckets.set(key, arr);
+  }
+
+  for (const [, arr] of buckets) {
+    arr.sort((a, b) => {
+      const aImg = a.image_url ? 0 : 1;
+      const bImg = b.image_url ? 0 : 1;
+      if (aImg !== bImg) return aImg - bImg;
+      if (a.is_featured !== b.is_featured) return a.is_featured ? -1 : 1;
+      return b.review_count - a.review_count;
+    });
+  }
+
+  const orderedKeys = [
+    ...preferredOrder.filter((k) => buckets.has(k)),
+    ...Array.from(buckets.keys()).filter((k) => !preferredOrder.includes(k)),
+  ];
+
+  const result: Product[] = [];
+  const usedIds = new Set<number>();
+  const usedImages = new Set<string>();
+
+  let progressed = true;
+  while (result.length < limit && progressed) {
+    progressed = false;
+    for (const key of orderedKeys) {
+      if (result.length >= limit) break;
+      const bucket = buckets.get(key);
+      if (!bucket || bucket.length === 0) continue;
+
+      // 1. Prefer an unused product whose image hasn't appeared anywhere on the homepage yet
+      let idx = bucket.findIndex(
+        (p) =>
+          !usedIds.has(p.id) &&
+          p.image_url &&
+          !usedImages.has(p.image_url) &&
+          (!globalUsedImages || !globalUsedImages.has(p.image_url))
+      );
+      // 2. Otherwise prefer a photo unique inside this section
+      if (idx === -1) {
+        idx = bucket.findIndex(
+          (p) => !usedIds.has(p.id) && p.image_url && !usedImages.has(p.image_url)
+        );
+      }
+      // 3. Fallback to any product with an image
+      if (idx === -1) {
+        idx = bucket.findIndex((p) => !usedIds.has(p.id) && p.image_url);
+      }
+      if (idx === -1) {
+        idx = bucket.findIndex((p) => !usedIds.has(p.id));
+      }
+      if (idx === -1) continue;
+
+      const [picked] = bucket.splice(idx, 1);
+      usedIds.add(picked.id);
+      if (picked.image_url) {
+        usedImages.add(picked.image_url);
+        globalUsedImages?.add(picked.image_url);
+      }
+      result.push(picked);
+      progressed = true;
+    }
+  }
+
+  return result;
 }
 
 export function HomeView({
@@ -58,6 +203,7 @@ export function HomeView({
   categories,
   featuredProducts,
   allProducts,
+  coupons = [],
   reviews,
   loading,
   country = COUNTRIES[0],
@@ -70,37 +216,160 @@ export function HomeView({
   onToggleWishlist,
   onQuickView,
 }: HomeViewProps) {
-  // Curate distinct 4–8 item sections favoring products with real studio photos first
-  const prioritizePhotos = (list: Product[]) =>
-    [...list].sort((a, b) => (a.image_url ? 0 : 1) - (b.image_url ? 0 : 1));
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  const trendingProducts = prioritizePhotos(
-    allProducts.filter((p) => hasTag(p, 'trending') || p.badge === 'TRENDING')
-  ).slice(0, 8);
+  const handleCopyCoupon = (code: string) => {
+    try {
+      navigator.clipboard?.writeText(code);
+    } catch {
+      // ignore clipboard restrictions inside sandboxed iframes
+    }
+    setCopiedCode(code);
+    setTimeout(() => setCopiedCode((curr) => (curr === code ? null : curr)), 2000);
+  };
 
-  const newArrivals = prioritizePhotos(
-    allProducts.filter((p) => p.is_new_arrival || hasTag(p, 'new'))
-  ).slice(0, 4);
+  // Put Mobiles right inside the main category row alongside Fashion & Electronics
+  const sortedCategories = [...categories].sort((a, b) => {
+    const ai = CATEGORY_ROW_ORDER.indexOf(a.slug);
+    const bi = CATEGORY_ROW_ORDER.indexOf(b.slug);
+    if (ai !== -1 && bi !== -1) return ai - bi;
+    if (ai !== -1) return -1;
+    if (bi !== -1) return 1;
+    return a.sort_order - b.sort_order;
+  });
 
-  const bestSellers = prioritizePhotos(
-    allProducts.filter((p) => p.is_bestseller || hasTag(p, 'bestseller'))
-  ).slice(0, 4);
+  // Track used photos across ALL homepage product grids so images don't repeat section-to-section
+  const globalUsedImages = new Set<string>();
 
-  const festiveCollection = prioritizePhotos(
-    allProducts.filter(
-      (p) =>
-        hasTag(p, 'festive') ||
-        p.badge === 'FESTIVE' ||
-        p.category_slug === 'pakistani-fashion' ||
-        p.category_slug === 'indian-fashion'
-    )
-  ).slice(0, 4);
+  // Curate balanced mixed sections: fashion -> mobile -> kids -> gents -> shoes -> accessories -> electronics
+  const trendingPool = allProducts.filter(
+    (p) => hasTag(p, 'trending') || p.badge === 'TRENDING' || Boolean(p.image_url)
+  );
+  const trendingProducts = interleaveByCategory(
+    trendingPool,
+    HOME_INTERLEAVE_ORDER,
+    8,
+    undefined,
+    globalUsedImages
+  );
+  const usedIds = new Set(trendingProducts.map((p) => p.id));
 
-  const premiumCollection = prioritizePhotos(
-    allProducts.filter((p) => hasTag(p, 'premium') || p.price >= 5500)
-  ).slice(0, 4);
+  const newArrivalsPool = allProducts.filter((p) => p.is_new_arrival || hasTag(p, 'new'));
+  const newArrivals = interleaveByCategory(
+    newArrivalsPool.length >= 4 ? newArrivalsPool : allProducts,
+    ['kids-wear', 'gents-wear', 'shoes-footwear', 'accessories', 'western-fashion', 'pakistani-fashion', 'mobiles', 'indian-fashion'],
+    4,
+    usedIds,
+    globalUsedImages
+  );
+  newArrivals.forEach((p) => usedIds.add(p.id));
 
-  const featuredShow = featuredProducts.slice(0, 4);
+  const bestSellersPool = allProducts.filter((p) => p.is_bestseller || hasTag(p, 'bestseller'));
+  const bestSellers = interleaveByCategory(
+    bestSellersPool.length >= 4 ? bestSellersPool : allProducts,
+    ['indian-fashion', 'shoes-footwear', 'electronics', 'accessories', 'gents-wear', 'mobiles', 'pakistani-fashion', 'kids-wear'],
+    4,
+    usedIds,
+    globalUsedImages
+  );
+  bestSellers.forEach((p) => usedIds.add(p.id));
+
+  const festivePool = allProducts.filter(
+    (p) =>
+      hasTag(p, 'festive') ||
+      p.badge === 'FESTIVE' ||
+      p.category_slug === 'pakistani-fashion' ||
+      p.category_slug === 'indian-fashion' ||
+      p.category_slug === 'kids-wear'
+  );
+  const festiveCollection = interleaveByCategory(
+    festivePool,
+    ['pakistani-fashion', 'indian-fashion', 'kids-wear', 'gents-wear'],
+    4,
+    usedIds,
+    globalUsedImages
+  );
+  festiveCollection.forEach((p) => usedIds.add(p.id));
+
+  const premiumPool = allProducts.filter((p) => hasTag(p, 'premium') || p.price >= 5500);
+  const premiumCollection = interleaveByCategory(
+    premiumPool.length >= 4 ? premiumPool : allProducts,
+    ['accessories', 'shoes-footwear', 'gents-wear', 'mobiles', 'pakistani-fashion', 'electronics'],
+    4,
+    usedIds,
+    globalUsedImages
+  );
+  premiumCollection.forEach((p) => usedIds.add(p.id));
+
+  const featuredShow = interleaveByCategory(
+    featuredProducts.length >= 4 ? featuredProducts : allProducts,
+    ['western-fashion', 'kids-wear', 'gents-wear', 'shoes-footwear', 'accessories', 'mobiles', 'electronics', 'indian-fashion'],
+    4,
+    usedIds,
+    globalUsedImages
+  );
+
+  const newDepartmentSpotlights = [
+    {
+      title: 'Kids Festive Wear',
+      tag: 'Boys & Girls · Ages 2–14',
+      slug: 'kids-wear',
+      image: '/src/assets/images/kids_festive_wear_1798371847356.jpg',
+      accent: 'from-[#2A194A]/90 via-[#2A194A]/30 to-transparent',
+    },
+    {
+      title: 'Gents Linen & Smart Casual',
+      tag: 'Tailored Menswear',
+      slug: 'gents-wear',
+      image: '/src/assets/images/gents_smart_casual_1798371847291.jpg',
+      accent: 'from-[#172838]/90 via-[#172838]/30 to-transparent',
+    },
+    {
+      title: 'Shoes & Footwear',
+      tag: 'Heels, Loafers & Sneakers',
+      slug: 'shoes-footwear',
+      image: '/src/assets/images/womens_block_heels_1798371847710.jpg',
+      accent: 'from-[#3B1D34]/90 via-[#3B1D34]/30 to-transparent',
+    },
+    {
+      title: 'Watches & Accessories',
+      tag: 'Handbags, Eyewear & Jewelry',
+      slug: 'accessories',
+      image: '/src/assets/images/luxury_accessories_flatlay_1798371848900.jpg',
+      accent: 'from-[#1F1536]/90 via-[#1F1536]/30 to-transparent',
+    },
+  ];
+
+  const fashionCollections = [
+    {
+      title: 'Pakistani Lawn & Chiffon',
+      tag: 'Summer Edit',
+      slug: 'pakistani-fashion',
+      image: '/src/assets/images/pakistani_lawn_pastel_1798370920247.jpg',
+      accent: 'from-[#17302A]/90 via-[#17302A]/30 to-transparent',
+    },
+    {
+      title: 'Farshi Salwar & Festive',
+      tag: 'New Silhouette',
+      slug: 'pakistani-fashion',
+      image: '/src/assets/images/pakistani_farshi_suit_1798370918819.jpg',
+      accent: 'from-[#2D1A42]/90 via-[#2D1A42]/30 to-transparent',
+    },
+    {
+      title: 'Chikankari & Organza Sarees',
+      tag: 'Indian Heritage',
+      slug: 'indian-fashion',
+      image: '/src/assets/images/indian_designer_saree_1798370919338.jpg',
+      accent: 'from-[#3B1826]/90 via-[#3B1826]/30 to-transparent',
+    },
+    {
+      title: 'Dresses, Shirts & Denim',
+      tag: 'Western Edit',
+      slug: 'western-fashion',
+      image: '/src/assets/images/western_dress_editorial_1798370919919.jpg',
+      accent: 'from-[#231940]/90 via-[#231940]/30 to-transparent',
+    },
+  ];
 
   const renderSection = (
     kicker: string,
@@ -156,25 +425,25 @@ export function HomeView({
         onExploreAll={onOpenShop}
       />
 
-      {/* 2. Animated Category Icon Strip */}
-      <section className="px-3 sm:px-4 lg:px-7 mt-5">
-        <div className="flex items-center justify-between gap-2 bg-white dark:bg-[#19132E] rounded-xl border border-[#ECE8F4] dark:border-[#2C224A] p-2.5 overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-2 shrink-0">
+      {/* 2. Unified Category Strip (Pakistani, Indian, Western Fashion, Mobiles, Electronics & more) */}
+      <section className="px-3 sm:px-4 lg:px-7 mt-5" aria-label="Shop by category">
+        <div className="bg-white dark:bg-[#19132E] rounded-xl border border-[#ECE8F4] dark:border-[#2C224A] p-2.5 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-max lg:flex-wrap lg:min-w-0">
             <button
               onClick={onOpenShop}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DFD8EE] dark:border-[#362B5A] text-xs font-semibold text-[#281B54] dark:text-white hover:bg-[#F5F1FC] dark:hover:bg-white/5 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DFD8EE] dark:border-[#362B5A] text-xs font-semibold text-[#281B54] dark:text-white hover:bg-[#F5F1FC] dark:hover:bg-white/5 cursor-pointer whitespace-nowrap shrink-0"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               All ({allProducts.length})
             </button>
-            <div className="h-5 w-px bg-[#ECE8F4] dark:bg-[#2E244D] mx-0.5 hidden sm:block" />
-            {categories.map((cat) => {
+            <div className="h-5 w-px bg-[#ECE8F4] dark:bg-[#2E244D] mx-0.5 hidden sm:block shrink-0" />
+            {sortedCategories.map((cat) => {
               const Icon = CAT_ICONS[cat.icon] || ShoppingBag;
               return (
                 <button
                   key={cat.id}
                   onClick={() => onSelectCategory(cat.slug)}
-                  className="group inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#4D4466] dark:text-[#CFC5E8] hover:bg-[#F4F0FA] dark:hover:bg-white/5 hover:text-[#281B54] dark:hover:text-white transition-all cursor-pointer whitespace-nowrap"
+                  className="group inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#4D4466] dark:text-[#CFC5E8] hover:bg-[#F4F0FA] dark:hover:bg-white/5 hover:text-[#281B54] dark:hover:text-white transition-all cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Icon
                     className="w-3.5 h-3.5 text-[#6A4CA8] dark:text-[#B9A4ED] transition-transform duration-200 group-hover:scale-125 group-hover:-rotate-6"
@@ -197,7 +466,9 @@ export function HomeView({
           <img
             src="/src/assets/images/pakistani_festive_suit_1798367909806.jpg"
             alt="Pakistani Designer Suits"
-            className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-108"
+            loading="lazy"
+            decoding="async"
+            className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#1B0F38]/90 via-[#1B0F38]/30 to-transparent" />
           <div className="absolute bottom-4 left-4 right-4 text-white">
@@ -220,7 +491,9 @@ export function HomeView({
           <img
             src="/src/assets/images/indian_anarkali_suit_1798367909736.jpg"
             alt="Indian Anarkali & Chikankari Collection"
-            className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-108"
+            loading="lazy"
+            decoding="async"
+            className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#36132E]/90 via-[#36132E]/30 to-transparent" />
           <div className="absolute bottom-4 left-4 right-4 text-white">
@@ -241,9 +514,11 @@ export function HomeView({
           className="group relative rounded-2xl overflow-hidden h-[200px] sm:h-[220px] text-left cursor-pointer shadow-sm"
         >
           <img
-            src="/src/assets/images/hero_fashion_lavender_1798366506023.jpg"
-            alt="Western Fashion & Streetwear"
-            className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-108"
+            src="/src/assets/images/western_coord_denim_1798370921451.jpg"
+            alt="Western Fashion Shirts, Denim & Dresses"
+            loading="lazy"
+            decoding="async"
+            className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#1A1336]/90 via-[#1A1336]/30 to-transparent" />
           <div className="absolute bottom-4 left-4 right-4 text-white">
@@ -251,7 +526,7 @@ export function HomeView({
               Western Fashion
             </p>
             <h3 className="font-display text-xl font-medium mt-0.5">
-              Dresses, Denim &amp; Sneakers
+              Dresses, Denim &amp; Shirts
             </h3>
             <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-white/95">
               Explore Collection <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" />
@@ -260,16 +535,159 @@ export function HomeView({
         </button>
       </section>
 
-      {/* 4. Trending Now */}
+      {/* 4. Trending Now (Balanced Mix: Clothes -> Mobile -> Kids -> Gents -> Shoes -> Accessories) */}
       {renderSection(
-        'Viral & Most Loved',
+        'Fashion, Mobiles, Kids & Lifestyle Mix',
         'Trending Now',
         trendingProducts,
         'trending',
         <Flame className="w-3.5 h-3.5 text-rose-500" />
       )}
 
-      {/* 5. Dual Campaign Showcase */}
+      {/* 4b. New Departments 4-Card Spotlight Grid */}
+      <section className="px-3 sm:px-4 lg:px-7 mt-9" aria-label="Explore new departments">
+        <div className="flex items-end justify-between gap-3 mb-4">
+          <div>
+            <p className="inline-flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.18em] text-[#7A6A9B] dark:text-[#A998CF] font-semibold">
+              <Sparkles className="w-3.5 h-3.5 text-[#6D45BA]" />
+              Newly Expanded Departments
+            </p>
+            <h2 className="font-display text-xl sm:text-2xl lg:text-[28px] font-medium text-[#1F1733] dark:text-white mt-0.5">
+              Kids, Gents, Footwear &amp; Accessories
+            </h2>
+          </div>
+          <button
+            onClick={onOpenShop}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#5B3A9E] dark:text-[#CBB8FA] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Browse all <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          {newDepartmentSpotlights.map((dept) => (
+            <button
+              key={dept.title}
+              onClick={() => onSelectCategory(dept.slug)}
+              className="group relative rounded-2xl overflow-hidden h-[200px] sm:h-[235px] text-left cursor-pointer border border-[#ECE8F4] dark:border-[#2C224A] shadow-sm"
+            >
+              <img
+                src={dept.image}
+                alt={dept.title}
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
+              />
+              <div className={`absolute inset-0 bg-gradient-to-t ${dept.accent}`} />
+              <div className="absolute bottom-3.5 left-3.5 right-3.5 text-white">
+                <p className="text-[10px] uppercase tracking-[0.16em] text-white/85 font-semibold">
+                  {dept.tag}
+                </p>
+                <h3 className="font-display text-base sm:text-lg font-medium leading-snug mt-0.5">
+                  {dept.title}
+                </h3>
+                <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-white/95">
+                  Shop Now <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" />
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* 5. Dedicated Fashion Collections & Exclusive Fashion Offers */}
+      <section className="px-3 sm:px-4 lg:px-7 mt-10">
+        <div className="flex items-end justify-between gap-3 mb-4">
+          <div>
+            <p className="inline-flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.18em] text-[#7A6A9B] dark:text-[#A998CF] font-semibold">
+              <Tag className="w-3.5 h-3.5 text-[#6D45BA]" />
+              Exclusive Apparel Deals
+            </p>
+            <h2 className="font-display text-xl sm:text-2xl lg:text-[28px] font-medium text-[#1F1733] dark:text-white mt-0.5">
+              Fashion Collections &amp; Offers
+            </h2>
+          </div>
+          <button
+            onClick={() => onSelectCollection('sale')}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#5B3A9E] dark:text-[#CBB8FA] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+          >
+            View sale <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          {fashionCollections.map((col) => (
+            <button
+              key={col.title}
+              onClick={() => onSelectCategory(col.slug)}
+              className="group relative rounded-2xl overflow-hidden h-[200px] sm:h-[240px] text-left cursor-pointer border border-[#ECE8F4] dark:border-[#2C224A]"
+            >
+              <img
+                src={col.image}
+                alt={col.title}
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
+              />
+              <div className={`absolute inset-0 bg-gradient-to-t ${col.accent}`} />
+              <div className="absolute bottom-3.5 left-3.5 right-3.5 text-white">
+                <p className="text-[10px] uppercase tracking-[0.18em] text-white/85 font-semibold">
+                  {col.tag}
+                </p>
+                <h3 className="font-display text-base sm:text-lg font-medium leading-snug mt-0.5">
+                  {col.title}
+                </h3>
+                <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-white/95">
+                  Shop now <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" />
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+
+        {coupons.length > 0 && (
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {coupons.slice(0, 4).map((c) => {
+              const isCopied = copiedCode === c.code;
+              return (
+                <div
+                  key={c.code}
+                  className="p-3.5 rounded-xl bg-[#F7F3FD] dark:bg-[#1B1433] border border-[#E5DAF8] dark:border-[#322656] flex items-start justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold tracking-[0.14em] text-[#4E2E96] dark:text-[#CBB8FA]">
+                      {c.code}
+                    </p>
+                    <p className="text-[11.5px] text-[#4C4266] dark:text-[#CFC5E8] mt-1 leading-snug">
+                      {c.description}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCoupon(c.code)}
+                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#271E47] border border-[#DDD1F3] dark:border-[#3F316D] text-[10.5px] font-semibold text-[#281B54] dark:text-white hover:bg-[#EFE8FB] dark:hover:bg-[#32265C] cursor-pointer transition-colors"
+                    aria-label={`Copy coupon code ${c.code}`}
+                  >
+                    {isCopied ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-600" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 6. Dual Campaign Showcase */}
       <section className="px-3 sm:px-4 lg:px-7 mt-10 grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
         <button
           onClick={() => onSelectCollection('festive')}
@@ -278,6 +696,8 @@ export function HomeView({
           <img
             src="/src/assets/images/velvet_wedding_collection_1798367910008.jpg"
             alt="Luxury Velvet Wedding & Festive Collection"
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
           />
           <div
@@ -310,6 +730,8 @@ export function HomeView({
           <img
             src="/src/assets/images/hero_headphones_purple_1798366505761.jpg"
             alt="Wireless Headphones Collection"
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
           />
           <div
@@ -336,7 +758,7 @@ export function HomeView({
         </button>
       </section>
 
-      {/* 6. Separate Sections: New Arrivals, Best Sellers, Festive Collection, Premium Collection */}
+      {/* 7. Mixed Product Sections */}
       {renderSection('Fresh Drops', 'New Arrivals', newArrivals, 'new')}
       {renderSection('Top Rated', 'Best Sellers', bestSellers, 'bestseller')}
       {renderSection(
@@ -354,7 +776,7 @@ export function HomeView({
         <Gem className="w-3.5 h-3.5 text-[#6D45BA]" />
       )}
 
-      {/* 7. Men's & Everyday Favorites Banner */}
+      {/* 8. Men's & Everyday Favorites Banner */}
       <section className="px-3 sm:px-4 lg:px-7 mt-10">
         <button
           onClick={() => onOpenShop()}
@@ -363,7 +785,9 @@ export function HomeView({
           <img
             src="/src/assets/images/mens_ethnic_kurta_1798367911639.jpg"
             alt="Men's Ethnic & Everyday Collection"
-            className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
+            loading="lazy"
+            decoding="async"
+            className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-[#1D123A]/92 via-[#2B1B54]/65 to-transparent" />
           <div className="relative z-10 h-full px-6 sm:px-10 flex flex-col justify-center max-w-md">
@@ -383,15 +807,15 @@ export function HomeView({
         </button>
       </section>
 
-      {/* 8. Featured Favorites */}
+      {/* 9. Featured Favorites (Mixed Across Categories) */}
       {renderSection('Curated Edit', 'Featured Favorites', featuredShow, 'featured')}
 
-      {/* 9. Animated Marquee Strip */}
+      {/* 10. Animated Marquee Strip */}
       <div className="mt-12 overflow-hidden bg-[#281B54] text-[#EDE7FA] py-2.5 border-y border-white/10">
         <div className="flex w-max animate-marquee items-center gap-10 text-[11px] font-semibold tracking-[0.22em] uppercase">
           {Array.from({ length: 2 }).map((_, dup) => (
             <div key={dup} className="flex items-center gap-10 shrink-0">
-              <span>{allProducts.length}+ Unique Fashion &amp; Lifestyle Picks</span>
+              <span>{allProducts.length}+ Unique Fashion, Mobile &amp; Lifestyle Picks</span>
               <span aria-hidden="true">·</span>
               <span>Worldwide Shipping To 14 Countries</span>
               <span aria-hidden="true">·</span>
@@ -406,7 +830,7 @@ export function HomeView({
         </div>
       </div>
 
-      {/* 10. Customer Reviews */}
+      {/* 11. Customer Reviews */}
       {reviews.length > 0 && (
         <section className="px-3 sm:px-4 lg:px-7 mt-11">
           <div className="mb-5">

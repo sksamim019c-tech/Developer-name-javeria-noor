@@ -3,6 +3,7 @@ import { X, Eye, EyeOff, CheckCircle2, AlertCircle } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../api';
 import {
   ensureFirestoreUserProfile,
+  FIRESTORE_SYNC_ENABLED,
   getFirebaseAuthErrorMessage,
   signInWithGooglePopup,
 } from '../firebase';
@@ -23,6 +24,7 @@ interface AuthModalProps {
   defaultCountryCode?: string;
   onClose: () => void;
   onAuthenticated: (user: User, source?: 'google' | 'local') => void;
+  onAuthWarning?: (message: string) => void;
 }
 
 export function AuthModal({
@@ -31,6 +33,7 @@ export function AuthModal({
   defaultCountryCode = 'IN',
   onClose,
   onAuthenticated,
+  onAuthWarning,
 }: AuthModalProps) {
   const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>(initialMode);
   const [name, setName] = useState('');
@@ -69,6 +72,10 @@ export function AuthModal({
   };
 
   async function handleGoogleSignIn() {
+    if (!FIRESTORE_SYNC_ENABLED) {
+      setError('Google cloud sign-in is paused while the primary LUXORA database is active. Please sign in or register with your email and password.');
+      return;
+    }
     setError('');
     setNotice('');
     setGoogleLoading(true);
@@ -113,8 +120,8 @@ export function AuthModal({
       } catch (fsErr) {
         const raw = fsErr instanceof Error ? fsErr.message : String(fsErr);
         console.error('Firestore profile sync warning:', raw);
-        setNotice(
-          'Signed in with Google, but Firestore profile could not be saved yet. Check that your Firestore Security Rules are published.'
+        onAuthWarning?.(
+          'Signed in with Google, but Firestore profile could not be saved yet. Publish firestore.rules in Firebase Console.'
         );
       }
 
@@ -271,9 +278,21 @@ export function AuthModal({
           )}
 
           {error && (
-            <div className="mb-3.5 p-3 rounded-lg bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
+            <div className="mb-3.5 p-3 rounded-lg bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 space-y-2">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+              {FIRESTORE_SYNC_ENABLED && (mode === 'login' || mode === 'register') && (
+                <button
+                  type="button"
+                  onClick={() => handleGoogleSignIn()}
+                  disabled={googleLoading || loading}
+                  className="inline-flex items-center px-2.5 py-1 rounded bg-white dark:bg-[#231B40] border border-rose-200 dark:border-rose-500/40 text-[11px] font-bold text-rose-700 dark:text-rose-200 hover:bg-rose-50 cursor-pointer"
+                >
+                  Try Google Sign-In Again
+                </button>
+              )}
             </div>
           )}
           {notice && (
@@ -288,8 +307,8 @@ export function AuthModal({
             </div>
           )}
 
-          {/* Continue with Google (Firebase Auth) */}
-          {(mode === 'login' || mode === 'register') && (
+          {/* Continue with Google (only active when Firestore sync is explicitly enabled) */}
+          {FIRESTORE_SYNC_ENABLED && (mode === 'login' || mode === 'register') && (
             <div className="mb-4">
               <button
                 type="button"

@@ -41,7 +41,7 @@ export function MobileBottomNav({
       <button onClick={onOpenWishlist} className={itemCls(false)}>
         <Heart className="w-[18px] h-[18px]" strokeWidth={1.8} />
         {wishlistCount > 0 && (
-          <span className="absolute top-1.5 right-[26%] w-4 h-4 rounded-full bg-[#5B3A9E] text-white text-[9px] font-bold flex items-center justify-center">
+          <span className="absolute top-1.5 right-[26%] w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
             {wishlistCount}
           </span>
         )}

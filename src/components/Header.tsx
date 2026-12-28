@@ -47,6 +47,7 @@ interface HeaderProps {
   darkMode: boolean;
   onToggleDark: () => void;
   country?: CountryOption;
+  countries?: CountryOption[];
   onCountryChange?: (c: CountryOption) => void;
 }
 
@@ -69,6 +70,7 @@ export function Header({
   darkMode,
   onToggleDark,
   country = COUNTRIES[0],
+  countries = COUNTRIES,
   onCountryChange,
 }: HeaderProps) {
   const [suggestions, setSuggestions] = useState<SuggestItem[]>([]);
@@ -239,6 +241,7 @@ export function Header({
             <div className="hidden lg:block">
               <CountrySelector
                 value={country.code}
+                countries={countries}
                 onChange={onCountryChange}
                 compact
               />

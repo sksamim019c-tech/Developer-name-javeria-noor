@@ -12,17 +12,27 @@ import {
   CheckCircle2,
   Zap,
   Globe,
+  Tag,
 } from 'lucide-react';
 import { apiRequest } from '../api';
-import { COUNTRIES, formatLocalPrice, type CountryOption } from '../data/countries';
+import {
+  COUNTRIES,
+  formatCountryLocalTime,
+  formatLocalPrice,
+  getEstimatedDeliveryRange,
+  type CountryOption,
+} from '../data/countries';
 import { ProductVisual } from './ProductVisual';
+import { Phone360Viewer } from './Phone360Viewer';
 import { ProductCard } from './ProductCard';
-import type { Product, Review, User } from '../types';
+import type { Coupon, Product, Review, StoreSettings, User } from '../types';
 
 interface ProductDetailViewProps {
   slug: string;
+  fallbackProduct?: Product | null;
   user: User | null;
   country?: CountryOption;
+  settings?: StoreSettings;
   wishlistIds: Set<number>;
   onBack: () => void;
   onOpenProduct: (slug: string) => void;
@@ -32,10 +42,19 @@ interface ProductDetailViewProps {
   onQuickView?: (product: Product) => void;
 }
 
+const DEFAULT_SETTINGS: StoreSettings = {
+  enable_similar_products: true,
+  enable_more_offers: true,
+  enable_animations: true,
+  mobile_offers_headline: 'Genuine Bank, Exchange & No-Cost EMI Deals',
+};
+
 export function ProductDetailView({
   slug,
+  fallbackProduct = null,
   user,
   country = COUNTRIES[0],
+  settings = DEFAULT_SETTINGS,
   wishlistIds,
   onBack,
   onOpenProduct,
@@ -47,6 +66,7 @@ export function ProductDetailView({
   const [product, setProduct] = useState<Product | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [related, setRelated] = useState<Product[]>([]);
+  const [offers, setOffers] = useState<Coupon[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -69,7 +89,21 @@ export function ProductDetailView({
     setError('');
     setRevMsg('');
     setActiveSlide(0);
-    apiRequest<{ product: Product; reviews: Review[]; related: Product[] }>(
+
+    // If this product came directly from Firestore (added via EarnShop Admin APK), render immediately
+    if (fallbackProduct && fallbackProduct.source === 'firestore') {
+      setProduct(fallbackProduct);
+      setReviews([]);
+      setRelated([]);
+      setOffers([]);
+      setSelectedColor(fallbackProduct.colors[0]?.name ?? '');
+      setSelectedSize(fallbackProduct.sizes[0] ?? '');
+      setQty(1);
+      setLoading(false);
+      return;
+    }
+
+    apiRequest<{ product: Product; reviews: Review[]; related: Product[]; offers?: Coupon[] }>(
       `/api/products/${encodeURIComponent(slug)}`
     )
       .then((res) => {
@@ -77,12 +111,21 @@ export function ProductDetailView({
         setProduct(res.product);
         setReviews(res.reviews);
         setRelated(res.related);
+        setOffers(res.offers || []);
         setSelectedColor(res.product.colors[0]?.name ?? '');
         setSelectedSize(res.product.sizes[0] ?? '');
         setQty(1);
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Unable to load product.');
+        if (!active) return;
+        if (fallbackProduct) {
+          setProduct(fallbackProduct);
+          setSelectedColor(fallbackProduct.colors[0]?.name ?? '');
+          setSelectedSize(fallbackProduct.sizes[0] ?? '');
+          setQty(1);
+        } else {
+          setError(err instanceof Error ? err.message : 'Unable to load product.');
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -90,7 +133,7 @@ export function ProductDetailView({
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, fallbackProduct]);
 
   async function handleReviewSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -192,63 +235,75 @@ export function ProductDetailView({
         <ArrowLeft className="w-4 h-4" /> Back to products
       </button>
 
-      {/* Main Split: Sticky Visual + Multi-angle Gallery Left / Purchase Module Right */}
+      {/* Main Split: Sticky Visual / 360° Viewer Left / Purchase Module Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
         <div className="lg:col-span-6 lg:sticky lg:top-20 space-y-3">
-          <div className="relative rounded-2xl overflow-hidden border border-[#ECE8F4] dark:border-[#2C224A] aspect-[4/4.1] group cursor-zoom-in">
-            <div className={`w-full h-full transition-transform duration-700 ${currentSlide.scale || 'group-hover:scale-110'}`}>
-              <ProductVisual
-                imageUrl={currentSlide.imageUrl}
-                imagePosition={currentSlide.pos}
-                visualKind={product.visual_kind}
-                visualAccent={currentSlide.accent}
-                visualBg={product.visual_bg}
-                alt={`${product.name} - ${currentSlide.label}`}
-                className="w-full h-full"
-              />
-            </div>
-            {product.badge && (
-              <span className="absolute top-3.5 left-3.5 bg-[#281B54] text-white text-[11px] font-semibold tracking-wider px-3 py-1 rounded shadow">
-                {product.badge}
-              </span>
-            )}
-            <span className="absolute bottom-3 left-3 bg-white/90 dark:bg-[#1A132F]/90 text-[#281B54] dark:text-[#E5DDF7] text-[10px] font-semibold px-2.5 py-1 rounded-full backdrop-blur-sm">
-              {currentSlide.label} · Hover to zoom
-            </span>
-          </div>
-
-          {/* Thumbnail strip */}
-          <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-            {gallerySlides.map((slide, idx) => (
-              <button
-                key={`${slide.label}-${idx}`}
-                type="button"
-                onClick={() => {
-                  setActiveSlide(idx);
-                  const matchedColor = product.colors.find((c) => c.name === slide.label);
-                  if (matchedColor) setSelectedColor(matchedColor.name);
-                }}
-                className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border-2 shrink-0 transition-all cursor-pointer ${
-                  idx === activeSlide
-                    ? 'border-[#5B3A9E] ring-2 ring-[#5B3A9E]/25 scale-[1.03]'
-                    : 'border-[#E7E0F3] dark:border-[#312654] opacity-80 hover:opacity-100'
-                }`}
-                title={slide.label}
-              >
-                <div className={slide.scale ? 'w-full h-full scale-125' : 'w-full h-full'}>
+          {product.category_slug === 'mobiles' || (product.frames_360 && product.frames_360.length >= 3) || (product.gallery && product.gallery.length > 1) ? (
+            <Phone360Viewer
+              name={product.name}
+              primaryImage={product.image_url}
+              gallery={product.gallery}
+              frames360={product.frames_360}
+              badge={product.badge}
+              enableAnimations={settings.enable_animations}
+            />
+          ) : (
+            <>
+              <div className="relative rounded-2xl overflow-hidden border border-[#ECE8F4] dark:border-[#2C224A] aspect-[4/4.1] group cursor-zoom-in">
+                <div className={`w-full h-full transition-transform duration-700 ${currentSlide.scale || 'group-hover:scale-110'}`}>
                   <ProductVisual
-                    imageUrl={slide.imageUrl}
-                    imagePosition={slide.pos}
+                    imageUrl={currentSlide.imageUrl}
+                    imagePosition={currentSlide.pos}
                     visualKind={product.visual_kind}
-                    visualAccent={slide.accent}
+                    visualAccent={currentSlide.accent}
                     visualBg={product.visual_bg}
-                    alt={slide.label}
+                    alt={`${product.name} - ${currentSlide.label}`}
                     className="w-full h-full"
                   />
                 </div>
-              </button>
-            ))}
-          </div>
+                {product.badge && (
+                  <span className="absolute top-3.5 left-3.5 bg-[#281B54] text-white text-[11px] font-semibold tracking-wider px-3 py-1 rounded shadow">
+                    {product.badge}
+                  </span>
+                )}
+                <span className="absolute bottom-3 left-3 bg-white/90 dark:bg-[#1A132F]/90 text-[#281B54] dark:text-[#E5DDF7] text-[10px] font-semibold px-2.5 py-1 rounded-full backdrop-blur-sm">
+                  {currentSlide.label} · Hover to zoom
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+                {gallerySlides.map((slide, idx) => (
+                  <button
+                    key={`${slide.label}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setActiveSlide(idx);
+                      const matchedColor = product.colors.find((c) => c.name === slide.label);
+                      if (matchedColor) setSelectedColor(matchedColor.name);
+                    }}
+                    className={`relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border-2 shrink-0 transition-all cursor-pointer ${
+                      idx === activeSlide
+                        ? 'border-[#5B3A9E] ring-2 ring-[#5B3A9E]/25 scale-[1.03]'
+                        : 'border-[#E7E0F3] dark:border-[#312654] opacity-80 hover:opacity-100'
+                    }`}
+                    title={slide.label}
+                  >
+                    <div className={slide.scale ? 'w-full h-full scale-125' : 'w-full h-full'}>
+                      <ProductVisual
+                        imageUrl={slide.imageUrl}
+                        imagePosition={slide.pos}
+                        visualKind={product.visual_kind}
+                        visualAccent={slide.accent}
+                        visualBg={product.visual_bg}
+                        alt={slide.label}
+                        className="w-full h-full"
+                      />
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
 
         <div className="lg:col-span-6 space-y-5">
@@ -287,30 +342,79 @@ export function ProductDetailView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-baseline gap-3 pb-4 border-b border-[#ECE8F4] dark:border-[#2C224A] tabular-nums">
-            <span className="text-3xl font-bold text-[#1F1733] dark:text-white">
-              {formatLocalPrice(product.price, country)}
-            </span>
-            {product.original_price > product.price && (
+          {(() => {
+            const countryRule = product.country_rules?.[country.code.toUpperCase()];
+            const isCountryBlocked = countryRule && countryRule.available === 0;
+            const localPriceStr = formatLocalPrice(product.price, country, countryRule?.local_price);
+            const localOrigStr = formatLocalPrice(product.original_price, country, countryRule?.local_original_price);
+            const estRange = country.supported
+              ? getEstimatedDeliveryRange(country.deliveryDays, country.timezone)
+              : 'Unavailable';
+            const localClock = formatCountryLocalTime(country.timezone);
+            return (
               <>
-                <span className="text-base text-[#8D84A5] line-through">
-                  {formatLocalPrice(product.original_price, country)}
-                </span>
-                <span className="text-sm font-semibold text-[#9E3F65] dark:text-[#E59BB8]">
-                  Save {product.discount_percent}%
-                </span>
-              </>
-            )}
-            {country.code !== 'IN' && (
-              <span className="text-xs text-[#7B6D99] dark:text-[#A798C8]">
-                (₹{Math.round(product.price).toLocaleString('en-IN')} INR)
-              </span>
-            )}
-          </div>
+                <div className="flex flex-wrap items-baseline gap-3 pb-4 border-b border-[#ECE8F4] dark:border-[#2C224A] tabular-nums">
+                  <span className="text-3xl font-bold text-[#1F1733] dark:text-white">
+                    {localPriceStr}
+                  </span>
+                  {product.original_price > product.price && (
+                    <>
+                      <span className="text-base text-[#8D84A5] line-through">
+                        {localOrigStr}
+                      </span>
+                      <span className="text-sm font-semibold text-[#9E3F65] dark:text-[#E59BB8]">
+                        Save {product.discount_percent}%
+                      </span>
+                    </>
+                  )}
+                  {country.code !== 'IN' && (
+                    <span className="text-xs text-[#7B6D99] dark:text-[#A798C8]">
+                      (Base: ₹{Math.round(product.price).toLocaleString('en-IN')} INR)
+                    </span>
+                  )}
+                </div>
 
-          <p className="text-sm leading-relaxed text-[#4F4668] dark:text-[#C5BCD9]">
-            {product.description}
-          </p>
+                <div className="p-3 rounded-xl bg-[#F6F2FD] dark:bg-[#1C1535] border border-[#E6DCF8] dark:border-[#312656] text-xs text-[#3C3159] dark:text-[#D9CFF2] flex flex-col gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      {country.flag} Deliver to {country.name} ({country.currency})
+                    </span>
+                    {localClock && (
+                      <span className="text-[11px] text-[#7A6A9B] dark:text-[#A998CF]">
+                        Local time: {localClock}
+                      </span>
+                    )}
+                  </div>
+                  <p className={isCountryBlocked || !country.supported ? 'text-rose-600 dark:text-rose-400 font-semibold' : 'text-[#5C507A] dark:text-[#C5BAE0]'}>
+                    {isCountryBlocked
+                      ? `Currently not available for delivery in ${country.name}. Switch country to view availability.`
+                      : country.supported
+                      ? `Estimated arrival: ${estRange} (${country.deliveryDays}) · Shipping ${formatLocalPrice(country.shippingINR, country)} (Free above ${formatLocalPrice(country.freeShippingAboveINR, country)})`
+                      : 'Delivery to this country is not currently available.'}
+                  </p>
+                  {countryRule?.offer_note && (
+                    <p className="text-emerald-700 dark:text-emerald-400 font-semibold mt-0.5">
+                      {country.flag} {countryRule.offer_note}
+                    </p>
+                  )}
+                </div>
+
+                <p className="text-sm leading-relaxed text-[#4F4668] dark:text-[#C5BCD9]">
+                  {product.description}
+                </p>
+
+                {product.offer_terms && (
+                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/80 dark:border-emerald-500/30 flex items-start gap-2.5 text-xs text-emerald-800 dark:text-emerald-300">
+                    <Tag className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold">Available Offer Terms</p>
+                      <p className="leading-relaxed mt-0.5">{product.offer_terms}</p>
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
 
           {/* Colors */}
           {product.colors.length > 0 && (
@@ -575,11 +679,11 @@ export function ProductDetailView({
         </div>
       </section>
 
-      {/* Related Products */}
-      {related.length > 0 && (
+      {/* Similar Mobiles / Related Products */}
+      {settings.enable_similar_products && related.length > 0 && (
         <section className="mt-14">
           <h2 className="font-display text-2xl font-medium text-[#1F1733] dark:text-white mb-5">
-            Related Products
+            {product.category_slug === 'mobiles' ? 'Similar Mobiles' : 'Related Products'}
           </h2>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-5">
             {related.map((item) => (
@@ -593,6 +697,31 @@ export function ProductDetailView({
                 onToggleWishlist={onToggleWishlist}
                 onQuickView={onQuickView}
               />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* More Offers Section */}
+      {settings.enable_more_offers && offers.length > 0 && (
+        <section className="mt-12 pt-8 border-t border-[#ECE7F5] dark:border-[#2C224A]">
+          <h2 className="font-display text-2xl font-medium text-[#1F1733] dark:text-white mb-4">
+            More Offers
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {offers.map((c) => (
+              <div
+                key={c.code}
+                className="p-4 rounded-xl bg-[#FAF7FE] dark:bg-[#1C1533] border border-[#E6DDF4] dark:border-[#312654] space-y-1"
+              >
+                <span className="inline-block px-2 py-0.5 rounded bg-[#281B54] dark:bg-[#7E67A8] text-white text-[10px] font-bold tracking-wider">
+                  {c.code}
+                </span>
+                <p className="text-xs font-semibold text-[#1F1733] dark:text-white">{c.description}</p>
+                <p className="text-[11px] text-[#6E608D] dark:text-[#B1A3D2]">
+                  Min order {formatLocalPrice(c.min_order, country)}
+                </p>
+              </div>
             ))}
           </div>
         </section>
