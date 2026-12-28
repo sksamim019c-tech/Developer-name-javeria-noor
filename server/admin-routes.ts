@@ -109,6 +109,49 @@ const adminProductSchema = z.object({
   is_hidden: z.boolean().optional().default(false),
 });
 
+const ADMIN_RATE_BUCKETS = new Map<string, { count: number; resetAt: number }>();
+
+function checkAdminRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  if (ADMIN_RATE_BUCKETS.size > 500) {
+    for (const [k, v] of ADMIN_RATE_BUCKETS) {
+      if (v.resetAt <= now) ADMIN_RATE_BUCKETS.delete(k);
+    }
+  }
+  const existing = ADMIN_RATE_BUCKETS.get(key);
+  if (!existing || existing.resetAt <= now) {
+    ADMIN_RATE_BUCKETS.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (existing.count >= maxRequests) return false;
+  existing.count += 1;
+  return true;
+}
+
+function getClientIp(req: Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+function verifyAdminEnvPasswordHash(password: string): boolean {
+  const raw = (process.env.ADMIN_PASSWORD_HASH || '').trim().replace(/^['"]|['"]$/g, '');
+  if (!raw) return false;
+  const parts = raw.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, hashHex] = parts;
+  if (!salt || !/^[0-9a-fA-F]{128}$/.test(hashHex)) return false;
+  return verifyPassword(password, hashHex.toLowerCase(), salt);
+}
+
+const ADMIN_USER_SELECT = `
+  id, name, email, phone, photo_url, email_verified, auth_provider, role,
+  country, country_code, dial_code, state, city, postal_code, address, location_json,
+  password_hash, password_salt, created_at
+`;
+
 export function registerAdminRoutes(
   app: Express,
   serializeProduct: (row: Record<string, unknown>) => unknown,
@@ -120,34 +163,98 @@ export function registerAdminRoutes(
     res.json({ settings: getStoreSettings() });
   });
 
-  // Dedicated Admin Login (never elevates regular customers)
+  // Dedicated Admin Email + Password Login (strictly limited to authorized admins; never elevates regular customers)
   app.post('/api/admin/login', (req: Request, res: Response) => {
+    const ip = getClientIp(req);
+    if (!checkAdminRateLimit(`admin-login:ip:${ip}`, 15, 60_000)) {
+      res.status(429).json({ error: 'Too many login attempts. Please wait a minute and try again.' });
+      return;
+    }
+
     const parsed = z
       .object({
         email: z.string().trim().email(),
-        password: z.string().min(1),
+        password: z.string().min(1).max(256),
       })
       .safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Enter a valid admin email and password.' });
       return;
     }
-    const email = parsed.data.email.toLowerCase();
-    const row = db
-      .prepare(
-        `SELECT id, name, email, phone, role, country, country_code, dial_code, state, city, postal_code, address, location_json, password_hash, password_salt, created_at
-         FROM users WHERE email = ?`
-      )
-      .get(email) as (Record<string, unknown> & { id: number; email: string; role: string; password_hash: string; password_salt: string }) | undefined;
 
-    if (!row || !verifyPassword(parsed.data.password, row.password_hash, row.password_salt)) {
+    const email = parsed.data.email.toLowerCase();
+    if (!checkAdminRateLimit(`admin-login:email:${email}`, 10, 60_000)) {
+      res.status(429).json({ error: 'Too many login attempts for this email. Please wait a minute and try again.' });
+      return;
+    }
+
+    const isAllowlistedAdmin = isAdminEmail(email);
+    let row = db
+      .prepare(`SELECT ${ADMIN_USER_SELECT} FROM users WHERE LOWER(email) = ?`)
+      .get(email) as
+      | (Record<string, unknown> & {
+          id: number;
+          email: string;
+          role: string;
+          password_hash: string;
+          password_salt: string;
+        })
+      | undefined;
+
+    const dbPasswordOk = Boolean(
+      row && row.password_hash && row.password_salt && verifyPassword(parsed.data.password, row.password_hash, row.password_salt)
+    );
+    const envPasswordOk = Boolean(isAllowlistedAdmin && verifyAdminEnvPasswordHash(parsed.data.password));
+
+    if (!dbPasswordOk && !envPasswordOk) {
       res.status(401).json({ error: 'Invalid admin email or password.' });
       return;
     }
-    if (row.role !== 'admin' && !isAdminEmail(row.email)) {
+
+    if (row && !envPasswordOk && row.role !== 'admin' && !isAllowlistedAdmin) {
       res.status(403).json({ error: 'This account is a customer account and does not have admin access.' });
       return;
     }
+
+    if (!row && envPasswordOk) {
+      const { hash, salt } = hashPassword(parsed.data.password);
+      const insertResult = db
+        .prepare(
+          `INSERT INTO users (name, email, phone, password_hash, password_salt, role, email_verified, auth_provider)
+           VALUES (?, ?, '', ?, ?, 'admin', 1, 'password')`
+        )
+        .run('LUXORA Admin', email, hash, salt);
+      row = db
+        .prepare(`SELECT ${ADMIN_USER_SELECT} FROM users WHERE id = ?`)
+        .get(Number(insertResult.lastInsertRowid)) as
+        | (Record<string, unknown> & {
+            id: number;
+            email: string;
+            role: string;
+            password_hash: string;
+            password_salt: string;
+          })
+        | undefined;
+    } else if (row && isAllowlistedAdmin && (row.role !== 'admin' || envPasswordOk)) {
+      db.prepare(`UPDATE users SET role = 'admin', email_verified = 1 WHERE id = ?`).run(row.id);
+      row = db
+        .prepare(`SELECT ${ADMIN_USER_SELECT} FROM users WHERE id = ?`)
+        .get(row.id) as
+        | (Record<string, unknown> & {
+            id: number;
+            email: string;
+            role: string;
+            password_hash: string;
+            password_salt: string;
+          })
+        | undefined;
+    }
+
+    if (!row) {
+      res.status(500).json({ error: 'Unable to initialize admin session.' });
+      return;
+    }
+
     const effectiveRole = isAdminEmail(row.email) ? 'admin' : row.role;
     const session = createSession(row.id);
     setSessionCookie(res, session.token, session.expiresAt);
@@ -159,6 +266,11 @@ export function registerAdminRoutes(
 
   // One-time locked first-run Admin setup (strictly disabled once ADMIN_EMAILS is set or any admin exists)
   app.post('/api/admin/bootstrap', (req: Request, res: Response) => {
+    const ip = getClientIp(req);
+    if (!checkAdminRateLimit(`admin-bootstrap:ip:${ip}`, 5, 60_000)) {
+      res.status(429).json({ error: 'Too many setup attempts. Please wait a minute and try again.' });
+      return;
+    }
     if (!canBootstrapAdmin()) {
       res.status(403).json({ error: 'Admin setup is already completed or locked by server configuration.' });
       return;
@@ -181,20 +293,14 @@ export function registerAdminRoutes(
         if (!canBootstrapAdmin()) {
           throw new Error('LOCKED');
         }
-        const existing = db.prepare(`SELECT id FROM users WHERE email = ?`).get(email) as { id: number } | undefined;
+        const existing = db.prepare(`SELECT id FROM users WHERE LOWER(email) = ?`).get(email) as { id: number } | undefined;
         if (existing) {
-          db.prepare(`UPDATE users SET name = ?, password_hash = ?, password_salt = ?, role = 'admin' WHERE id = ?`).run(
-            parsed.data.name,
-            hash,
-            salt,
-            existing.id
-          );
-          return existing.id;
+          throw new Error('EMAIL_EXISTS');
         }
         const r = db
           .prepare(
-            `INSERT INTO users (name, email, phone, password_hash, password_salt, role)
-             VALUES (?, ?, '', ?, ?, 'admin')`
+            `INSERT INTO users (name, email, phone, password_hash, password_salt, role, email_verified, auth_provider)
+             VALUES (?, ?, '', ?, ?, 'admin', 1, 'password')`
           )
           .run(parsed.data.name, email, hash, salt);
         return Number(r.lastInsertRowid);
@@ -202,15 +308,16 @@ export function registerAdminRoutes(
       const session = createSession(userId);
       setSessionCookie(res, session.token, session.expiresAt);
       const row = db
-        .prepare(
-          `SELECT id, name, email, phone, role, country, country_code, dial_code, state, city, postal_code, address, location_json, created_at
-           FROM users WHERE id = ?`
-        )
+        .prepare(`SELECT ${ADMIN_USER_SELECT} FROM users WHERE id = ?`)
         .get(userId) as Record<string, unknown>;
       res.status(201).json({ user: serializeUserRow(row), token: session.token });
     } catch (err) {
       if (err instanceof Error && err.message === 'LOCKED') {
         res.status(403).json({ error: 'Admin setup is already completed.' });
+        return;
+      }
+      if (err instanceof Error && err.message === 'EMAIL_EXISTS') {
+        res.status(409).json({ error: 'An account with this email already exists.' });
         return;
       }
       res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to complete admin setup.' });

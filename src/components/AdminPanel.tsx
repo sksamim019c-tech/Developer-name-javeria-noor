@@ -165,9 +165,10 @@ export function AdminPanel({
   const [showCloudOnly, setShowCloudOnly] = useState(false);
 
   // Admin Login / First-Run Bootstrap state
-  const [adminLoginTab, setAdminLoginTab] = useState<'otp' | 'password'>('otp');
+  const [adminLoginTab, setAdminLoginTab] = useState<'otp' | 'password'>('password');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpSending, setOtpSending] = useState(false);
@@ -955,29 +956,22 @@ export function AdminPanel({
             </form>
           ) : (
             <div className="space-y-3">
-              {/* Google Admin Sign-In */}
-              <button
-                type="button"
-                onClick={handleAdminGoogleLogin}
-                disabled={googleBusy || loginBusy || otpSending}
-                className="w-full h-10 rounded-xl bg-white dark:bg-[#231B40] border border-[#D4CAE8] dark:border-[#42356E] hover:bg-[#F7F4FC] dark:hover:bg-[#2C2250] disabled:opacity-60 text-[#1F1733] dark:text-white text-xs font-semibold flex items-center justify-center gap-2.5 shadow-xs cursor-pointer"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
-                  <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
-                  <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
-                  <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
-                </svg>
-                <span>{googleBusy ? 'Opening Google...' : 'Continue with Google'}</span>
-              </button>
-
-              <div className="flex items-center gap-2.5">
-                <div className="flex-1 h-px bg-[#ECE8F4] dark:bg-[#2C224A]" />
-                <span className="text-[10px] uppercase tracking-[0.14em] text-[#867C9E] font-medium">or</span>
-                <div className="flex-1 h-px bg-[#ECE8F4] dark:bg-[#2C224A]" />
-              </div>
-
               <div className="grid grid-cols-2 p-1 rounded-lg bg-[#F5F2FA] dark:bg-[#231B40] gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminLoginTab('password');
+                    setLoginError('');
+                    setLoginNotice('');
+                  }}
+                  className={`py-1.5 text-[11px] font-semibold rounded-md flex items-center justify-center gap-1 cursor-pointer ${
+                    adminLoginTab === 'password'
+                      ? 'bg-white dark:bg-[#3A2D66] text-[#281B54] dark:text-white shadow-xs'
+                      : 'text-[#6A6084] dark:text-[#B3A8CE]'
+                  }`}
+                >
+                  <KeyRound className="w-3.5 h-3.5" /> Email &amp; Password
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -993,21 +987,6 @@ export function AdminPanel({
                 >
                   <Mail className="w-3.5 h-3.5" /> Email OTP
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdminLoginTab('password');
-                    setLoginError('');
-                    setLoginNotice('');
-                  }}
-                  className={`py-1.5 text-[11px] font-semibold rounded-md flex items-center justify-center gap-1 cursor-pointer ${
-                    adminLoginTab === 'password'
-                      ? 'bg-white dark:bg-[#3A2D66] text-[#281B54] dark:text-white shadow-xs'
-                      : 'text-[#6A6084] dark:text-[#B3A8CE]'
-                  }`}
-                >
-                  <KeyRound className="w-3.5 h-3.5" /> Password
-                </button>
               </div>
 
               {loginNotice && (
@@ -1021,7 +1000,57 @@ export function AdminPanel({
                 </p>
               )}
 
-              {adminLoginTab === 'otp' ? (
+              {adminLoginTab === 'password' ? (
+                <form onSubmit={handleAdminLogin} className="space-y-3 text-left">
+                  <div className="space-y-1">
+                    <label htmlFor="admin-login-email" className="block text-[11px] font-semibold text-[#473B66] dark:text-[#D5C7F6]">
+                      Admin Email
+                    </label>
+                    <input
+                      id="admin-login-email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder="Authorized admin email"
+                      className="w-full h-10 px-3 rounded-lg bg-[#FAF8FE] dark:bg-[#221A3D] border border-[#DFD8EE] dark:border-[#342958] text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="admin-login-password" className="block text-[11px] font-semibold text-[#473B66] dark:text-[#D5C7F6]">
+                      Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="admin-login-password"
+                        type={showLoginPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="current-password"
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="Enter admin password"
+                        className="w-full h-10 pl-3 pr-10 rounded-lg bg-[#FAF8FE] dark:bg-[#221A3D] border border-[#DFD8EE] dark:border-[#342958] text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowLoginPassword((prev) => !prev)}
+                        aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6F608F] hover:text-[#281B54] dark:text-[#AEA0D0] dark:hover:text-white cursor-pointer"
+                      >
+                        {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={loginBusy}
+                    className="w-full h-10 rounded-xl bg-[#281B54] hover:bg-[#3A2475] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {loginBusy ? 'Verifying...' : 'Login to Admin Dashboard'}
+                  </button>
+                </form>
+              ) : (
                 <form onSubmit={handleAdminVerifyOtp} className="space-y-2.5">
                   <div className="flex gap-2">
                     <input
@@ -1068,33 +1097,29 @@ export function AdminPanel({
                     {loginBusy ? 'Verifying...' : 'Verify OTP & Open Admin'}
                   </button>
                 </form>
-              ) : (
-                <form onSubmit={handleAdminLogin} className="space-y-2.5">
-                  <input
-                    type="email"
-                    required
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="Authorized admin email"
-                    className="w-full h-10 px-3 rounded-lg bg-[#FAF8FE] dark:bg-[#221A3D] border border-[#DFD8EE] dark:border-[#342958] text-xs"
-                  />
-                  <input
-                    type="password"
-                    required
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Password"
-                    className="w-full h-10 px-3 rounded-lg bg-[#FAF8FE] dark:bg-[#221A3D] border border-[#DFD8EE] dark:border-[#342958] text-xs"
-                  />
-                  <button
-                    type="submit"
-                    disabled={loginBusy}
-                    className="w-full h-10 rounded-xl bg-[#281B54] hover:bg-[#3A2475] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                  >
-                    {loginBusy ? 'Verifying...' : 'Sign In as Admin'}
-                  </button>
-                </form>
               )}
+
+              <div className="flex items-center gap-2.5 pt-1">
+                <div className="flex-1 h-px bg-[#ECE8F4] dark:bg-[#2C224A]" />
+                <span className="text-[10px] uppercase tracking-[0.14em] text-[#867C9E] font-medium">optional</span>
+                <div className="flex-1 h-px bg-[#ECE8F4] dark:bg-[#2C224A]" />
+              </div>
+
+              {/* Optional Google Admin Sign-In */}
+              <button
+                type="button"
+                onClick={handleAdminGoogleLogin}
+                disabled={googleBusy || loginBusy || otpSending}
+                className="w-full h-10 rounded-xl bg-white dark:bg-[#231B40] border border-[#D4CAE8] dark:border-[#42356E] hover:bg-[#F7F4FC] dark:hover:bg-[#2C2250] disabled:opacity-60 text-[#1F1733] dark:text-white text-xs font-semibold flex items-center justify-center gap-2.5 shadow-xs cursor-pointer"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                  <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                  <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
+                  <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
+                </svg>
+                <span>{googleBusy ? 'Opening Google...' : 'Continue with Google (Optional)'}</span>
+              </button>
             </div>
           )}
 
