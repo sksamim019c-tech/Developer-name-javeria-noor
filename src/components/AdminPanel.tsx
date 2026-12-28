@@ -30,8 +30,14 @@ import {
   KeyRound,
   HardDriveDownload,
   RefreshCw,
+  Mail,
 } from 'lucide-react';
 import { apiRequest, formatINR, ORDER_STAGES, setAuthToken } from '../api';
+import {
+  getFirebaseAuthErrorMessage,
+  signInWithGooglePopup,
+  signOutFromFirebase,
+} from '../firebase';
 import { Phone360Viewer } from './Phone360Viewer';
 import { CloudSyncPanel } from './CloudSyncPanel';
 import type {
@@ -159,13 +165,21 @@ export function AdminPanel({
   const [showCloudOnly, setShowCloudOnly] = useState(false);
 
   // Admin Login / First-Run Bootstrap state
+  const [adminLoginTab, setAdminLoginTab] = useState<'otp' | 'password'>('otp');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpExpiryLeft, setOtpExpiryLeft] = useState(0);
+  const [resendLeft, setResendLeft] = useState(0);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [bootstrapName, setBootstrapName] = useState('');
   const [bootstrapEmail, setBootstrapEmail] = useState('');
   const [bootstrapPassword, setBootstrapPassword] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [loginNotice, setLoginNotice] = useState('');
 
   // Dashboard data
   const [tab, setTab] = useState<AdminTab>('products');
@@ -303,10 +317,118 @@ export function AdminPanel({
     if (authorized) void loadAll();
   }, [authorized, loadAll]);
 
+  useEffect(() => {
+    if (otpExpiryLeft <= 0 && resendLeft <= 0) return;
+    const t = window.setInterval(() => {
+      setOtpExpiryLeft((p) => (p > 0 ? p - 1 : 0));
+      setResendLeft((p) => (p > 0 ? p - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [otpExpiryLeft, resendLeft]);
+
+  const verifyAdminSessionAfterAuth = async (authedUser: User, token?: string) => {
+    if (token) setAuthToken(token);
+    onUserUpdated(authedUser);
+    const me = await apiRequest<{ authorized: boolean; adminConfigured: boolean; canBootstrap?: boolean }>(
+      '/api/admin/me'
+    );
+    setAdminConfigured(me.adminConfigured);
+    setCanBootstrap(Boolean(me.canBootstrap));
+    if (!me.authorized) {
+      setAuthorized(false);
+      setLoginError(
+        `"${authedUser.email}" is a customer account and does not have Admin access. Sign in with your authorized ADMIN_EMAILS account.`
+      );
+      return;
+    }
+    setAuthorized(true);
+    setLoginError('');
+    setLoginNotice('');
+    flash('Signed in to LUXORA Admin Panel');
+  };
+
+  const handleAdminGoogleLogin = async () => {
+    setGoogleBusy(true);
+    setLoginError('');
+    setLoginNotice('');
+    try {
+      const fbUser = await signInWithGooglePopup();
+      const idToken = await fbUser.getIdToken(true);
+      const res = await apiRequest<{ user: User; token?: string }>('/api/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ idToken }),
+      });
+      await verifyAdminSessionAfterAuth({ ...res.user, authProvider: 'google' }, res.token);
+    } catch (err) {
+      await signOutFromFirebase().catch(() => {});
+      setLoginError(getFirebaseAuthErrorMessage(err));
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
+  const handleAdminSendOtp = async () => {
+    const email = loginEmail.trim().toLowerCase();
+    setLoginError('');
+    setLoginNotice('');
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setLoginError('Enter your authorized admin email address first.');
+      return;
+    }
+    setOtpSending(true);
+    try {
+      const res = await apiRequest<{
+        message: string;
+        expiresInSeconds: number;
+        resendAfterSeconds: number;
+      }>('/api/auth/otp/email/send', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      });
+      setOtpSent(true);
+      setOtpCode('');
+      setOtpExpiryLeft(res.expiresInSeconds || 300);
+      setResendLeft(res.resendAfterSeconds || 60);
+      setLoginNotice(res.message);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to send OTP email.';
+      setLoginError(msg);
+      const waitMatch = msg.match(/wait (\d+)s/i);
+      if (waitMatch) setResendLeft(Number(waitMatch[1]));
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleAdminVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = loginEmail.trim().toLowerCase();
+    const code = otpCode.replace(/\D/g, '').slice(0, 6);
+    if (!email || code.length !== 6) {
+      setLoginError('Enter your authorized admin email and 6-digit OTP.');
+      return;
+    }
+    setLoginBusy(true);
+    setLoginError('');
+    setLoginNotice('');
+    try {
+      const res = await apiRequest<{ user: User; token?: string }>('/api/auth/otp/email/verify', {
+        method: 'POST',
+        body: JSON.stringify({ email, code }),
+      });
+      await verifyAdminSessionAfterAuth({ ...res.user, authProvider: 'email_otp' }, res.token);
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Admin OTP verification failed.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginBusy(true);
     setLoginError('');
+    setLoginNotice('');
     try {
       const res = await apiRequest<{ user: User; token: string }>('/api/admin/login', {
         method: 'POST',
@@ -769,13 +891,13 @@ export function AdminPanel({
 
           {adminConfigured && (
             <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 text-[11px] text-emerald-800 dark:text-emerald-300 leading-relaxed">
-              Owner admin email authorization (<code className="font-mono">ADMIN_EMAILS</code>) is active on the server. If you have not created a password for your authorized email yet, register it on the storefront once, then sign in here.
+              Admin authorization (<code className="font-mono">ADMIN_EMAILS</code>) is active. Sign in with your authorized admin email using <strong>Google</strong>, <strong>Email OTP</strong>, or <strong>Password</strong>.
             </div>
           )}
 
           {!adminConfigured && !canBootstrap && (
             <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
-              Owner admin account is already configured. Sign in with your authorized admin email and password, or set <strong>ADMIN_EMAILS</strong> on the server.
+              Owner admin account is already configured. Sign in with your authorized admin email, or set <strong>ADMIN_EMAILS</strong> on the server.
             </div>
           )}
 
@@ -832,36 +954,148 @@ export function AdminPanel({
               </button>
             </form>
           ) : (
-            <form onSubmit={handleAdminLogin} className="space-y-3">
-              <input
-                type="email"
-                required
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
-                placeholder="Authorized admin email"
-                className="w-full h-10 px-3 rounded-lg bg-[#FAF8FE] dark:bg-[#221A3D] border border-[#DFD8EE] dark:border-[#342958] text-xs"
-              />
-              <input
-                type="password"
-                required
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder="Password"
-                className="w-full h-10 px-3 rounded-lg bg-[#FAF8FE] dark:bg-[#221A3D] border border-[#DFD8EE] dark:border-[#342958] text-xs"
-              />
-              {loginError && (
-                <p className="text-xs text-rose-600 flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" /> {loginError}
+            <div className="space-y-3">
+              {/* Google Admin Sign-In */}
+              <button
+                type="button"
+                onClick={handleAdminGoogleLogin}
+                disabled={googleBusy || loginBusy || otpSending}
+                className="w-full h-10 rounded-xl bg-white dark:bg-[#231B40] border border-[#D4CAE8] dark:border-[#42356E] hover:bg-[#F7F4FC] dark:hover:bg-[#2C2250] disabled:opacity-60 text-[#1F1733] dark:text-white text-xs font-semibold flex items-center justify-center gap-2.5 shadow-xs cursor-pointer"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                  <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                  <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
+                  <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
+                </svg>
+                <span>{googleBusy ? 'Opening Google...' : 'Continue with Google'}</span>
+              </button>
+
+              <div className="flex items-center gap-2.5">
+                <div className="flex-1 h-px bg-[#ECE8F4] dark:bg-[#2C224A]" />
+                <span className="text-[10px] uppercase tracking-[0.14em] text-[#867C9E] font-medium">or</span>
+                <div className="flex-1 h-px bg-[#ECE8F4] dark:bg-[#2C224A]" />
+              </div>
+
+              <div className="grid grid-cols-2 p-1 rounded-lg bg-[#F5F2FA] dark:bg-[#231B40] gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminLoginTab('otp');
+                    setLoginError('');
+                    setLoginNotice('');
+                  }}
+                  className={`py-1.5 text-[11px] font-semibold rounded-md flex items-center justify-center gap-1 cursor-pointer ${
+                    adminLoginTab === 'otp'
+                      ? 'bg-white dark:bg-[#3A2D66] text-[#281B54] dark:text-white shadow-xs'
+                      : 'text-[#6A6084] dark:text-[#B3A8CE]'
+                  }`}
+                >
+                  <Mail className="w-3.5 h-3.5" /> Email OTP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminLoginTab('password');
+                    setLoginError('');
+                    setLoginNotice('');
+                  }}
+                  className={`py-1.5 text-[11px] font-semibold rounded-md flex items-center justify-center gap-1 cursor-pointer ${
+                    adminLoginTab === 'password'
+                      ? 'bg-white dark:bg-[#3A2D66] text-[#281B54] dark:text-white shadow-xs'
+                      : 'text-[#6A6084] dark:text-[#B3A8CE]'
+                  }`}
+                >
+                  <KeyRound className="w-3.5 h-3.5" /> Password
+                </button>
+              </div>
+
+              {loginNotice && (
+                <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-lg p-2.5 flex items-start gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> {loginNotice}
                 </p>
               )}
-              <button
-                type="submit"
-                disabled={loginBusy}
-                className="w-full h-10 rounded-xl bg-[#281B54] hover:bg-[#3A2475] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-              >
-                {loginBusy ? 'Verifying...' : 'Sign In as Admin'}
-              </button>
-            </form>
+              {loginError && (
+                <p className="text-xs text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-lg p-2.5 flex items-start gap-1.5">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> {loginError}
+                </p>
+              )}
+
+              {adminLoginTab === 'otp' ? (
+                <form onSubmit={handleAdminVerifyOtp} className="space-y-2.5">
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      required
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder="Authorized admin email"
+                      className="flex-1 h-10 px-3 rounded-lg bg-[#FAF8FE] dark:bg-[#221A3D] border border-[#DFD8EE] dark:border-[#342958] text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAdminSendOtp}
+                      disabled={otpSending || resendLeft > 0 || loginBusy}
+                      className="h-10 px-3 rounded-lg bg-[#281B54] hover:bg-[#3A2475] disabled:opacity-50 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                    >
+                      {otpSending ? 'Sending...' : resendLeft > 0 ? `${resendLeft}s` : otpSent ? 'Resend' : 'Send OTP'}
+                    </button>
+                  </div>
+                  {otpSent && (
+                    <div className="space-y-1">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="Enter 6-digit OTP"
+                        className="w-full h-10 px-3 rounded-lg bg-[#FAF8FE] dark:bg-[#221A3D] border border-[#DFD8EE] dark:border-[#342958] text-center font-mono text-sm tracking-[0.3em]"
+                      />
+                      <p className="text-[10.5px] text-[#6F608F] dark:text-[#AEA0D0] tabular-nums">
+                        {otpExpiryLeft > 0
+                          ? `Code expires in ${Math.floor(otpExpiryLeft / 60)}:${String(otpExpiryLeft % 60).padStart(2, '0')}`
+                          : 'Code expired — click Resend'}
+                      </p>
+                    </div>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={loginBusy || !otpSent || otpCode.length !== 6 || otpExpiryLeft === 0}
+                    className="w-full h-10 rounded-xl bg-[#5B3A9E] hover:bg-[#492C85] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {loginBusy ? 'Verifying...' : 'Verify OTP & Open Admin'}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleAdminLogin} className="space-y-2.5">
+                  <input
+                    type="email"
+                    required
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="Authorized admin email"
+                    className="w-full h-10 px-3 rounded-lg bg-[#FAF8FE] dark:bg-[#221A3D] border border-[#DFD8EE] dark:border-[#342958] text-xs"
+                  />
+                  <input
+                    type="password"
+                    required
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Password"
+                    className="w-full h-10 px-3 rounded-lg bg-[#FAF8FE] dark:bg-[#221A3D] border border-[#DFD8EE] dark:border-[#342958] text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={loginBusy}
+                    className="w-full h-10 rounded-xl bg-[#281B54] hover:bg-[#3A2475] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {loginBusy ? 'Verifying...' : 'Sign In as Admin'}
+                  </button>
+                </form>
+              )}
+            </div>
           )}
 
           <div className="pt-3 border-t border-[#EFEAF7] dark:border-[#2C224A] space-y-2">

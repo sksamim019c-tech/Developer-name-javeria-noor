@@ -19,6 +19,9 @@ export interface AuthenticatedUser {
   name: string;
   email: string;
   phone: string;
+  photoURL?: string;
+  email_verified?: boolean;
+  auth_provider?: string;
   role: string;
   country: string;
   country_code: string;
@@ -124,13 +127,21 @@ export function getUserByToken(token: string | undefined): AuthenticatedUser | u
   const tokenHash = hashToken(token);
   const row = db
     .prepare(
-      `SELECT u.id, u.name, u.email, u.phone, u.role, u.country, u.country_code, u.dial_code,
+      `SELECT u.id, u.name, u.email, u.phone, u.photo_url, u.email_verified, u.auth_provider,
+              u.role, u.country, u.country_code, u.dial_code,
               u.state, u.city, u.postal_code, u.address, u.location_json, u.created_at, s.expires_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?`
     )
-    .get(tokenHash) as (Omit<AuthenticatedUser, 'location'> & { location_json: string | null; expires_at: string }) | undefined;
+    .get(tokenHash) as
+    | (Omit<AuthenticatedUser, 'location' | 'email_verified' | 'photoURL'> & {
+        photo_url: string | null;
+        email_verified: number | null;
+        location_json: string | null;
+        expires_at: string;
+      })
+    | undefined;
 
   if (!row) return undefined;
   if (new Date(row.expires_at).getTime() < Date.now()) {
@@ -142,7 +153,10 @@ export function getUserByToken(token: string | undefined): AuthenticatedUser | u
     name: row.name,
     email: row.email,
     phone: row.phone,
-    role: row.role,
+    photoURL: row.photo_url || '',
+    email_verified: Boolean(row.email_verified),
+    auth_provider: row.auth_provider || 'local',
+    role: isAdminEmail(row.email) ? 'admin' : row.role,
     country: row.country || 'India',
     country_code: row.country_code || 'IN',
     dial_code: row.dial_code || '+91',

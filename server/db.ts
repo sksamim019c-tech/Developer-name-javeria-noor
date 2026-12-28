@@ -353,8 +353,42 @@ export function initSchema() {
   // Country-wise shopping, offers & storefront controls
   ensureColumn('coupons', 'country_codes', `TEXT NOT NULL DEFAULT 'ALL'`);
 
+  // Multi-method authentication columns (additive, preserves all existing accounts & roles)
+  ensureColumn('users', 'email_verified', `INTEGER NOT NULL DEFAULT 0`);
+  ensureColumn('users', 'photo_url', `TEXT NOT NULL DEFAULT ''`);
+  ensureColumn('users', 'auth_provider', `TEXT NOT NULL DEFAULT 'local'`);
+
   db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idempotency ON orders(idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS user_identities (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      provider TEXT NOT NULL,
+      provider_uid TEXT NOT NULL,
+      email TEXT DEFAULT NULL,
+      verified_at TEXT NOT NULL DEFAULT (datetime('now')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(provider, provider_uid),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_user_identities_user ON user_identities(user_id);
+
+    CREATE TABLE IF NOT EXISTS auth_otps (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      target_hash TEXT NOT NULL,
+      channel TEXT NOT NULL,
+      purpose TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      resend_after TEXT NOT NULL,
+      consumed_at TEXT DEFAULT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_auth_otps_lookup ON auth_otps(target_hash, channel, purpose);
 
     CREATE TABLE IF NOT EXISTS store_settings (
       key TEXT PRIMARY KEY,

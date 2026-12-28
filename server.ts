@@ -36,6 +36,15 @@ import {
   verifyPassword,
   type AuthedRequest,
 } from './server/auth.ts';
+import {
+  generateNumericOtp,
+  getEmailOtpProviderStatus,
+  hashOtpTarget,
+  hashOtpValue,
+  sendEmailOtpMessage,
+  timingSafeHashEquals,
+  verifyFirebaseGoogleIdToken,
+} from './server/auth-providers.ts';
 
 initSchema();
 seedDatabase();
@@ -135,23 +144,33 @@ app.use('/uploads', express.static(uploadsDir, { dotfiles: 'deny', index: false 
 app.use('/api', verifyCsrfHeader);
 app.use('/api', attachAuth);
 
-// Simple in-memory rate limiter for auth & forms
+// In-memory rate limiter with expired-bucket pruning for auth, OTP & forms
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+function pruneRateBuckets(now: number) {
+  if (rateBuckets.size < 500) return;
+  for (const [k, v] of rateBuckets.entries()) {
+    if (v.resetAt < now) rateBuckets.delete(k);
+  }
+}
+function checkRateBucket(key: string, max: number, windowMs: number): boolean {
+  const now = Date.now();
+  pruneRateBuckets(now);
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt < now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (bucket.count >= max) return false;
+  bucket.count += 1;
+  return true;
+}
 function rateLimit(max: number, windowMs: number) {
   return (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const key = `${req.ip}:${req.path}`;
-    const now = Date.now();
-    const bucket = rateBuckets.get(key);
-    if (!bucket || bucket.resetAt < now) {
-      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
-      next();
-      return;
-    }
-    if (bucket.count >= max) {
+    if (!checkRateBucket(key, max, windowMs)) {
       res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
       return;
     }
-    bucket.count += 1;
     next();
   };
 }
@@ -212,12 +231,17 @@ function serializeProduct(
 }
 
 function serializeUserRow(row: Record<string, unknown>) {
+  const email = String(row.email || '');
+  const role = isAdminEmail(email) ? 'admin' : String(row.role || 'customer');
   return {
     id: row.id,
     name: row.name,
-    email: row.email,
+    email,
     phone: (row.phone as string) || '',
-    role: row.role,
+    photoURL: (row.photo_url as string) || '',
+    email_verified: Boolean(row.email_verified),
+    auth_provider: (row.auth_provider as string) || 'local',
+    role,
     country: (row.country as string) || 'India',
     country_code: (row.country_code as string) || 'IN',
     dial_code: (row.dial_code as string) || '+91',
@@ -680,7 +704,8 @@ app.post('/api/auth/register', rateLimit(15, 60_000), (req, res) => {
   setSessionCookie(res, session.token, session.expiresAt);
   const row = db
     .prepare(
-      `SELECT id, name, email, phone, role, country, country_code, dial_code, state, city, postal_code, address, location_json, created_at
+      `SELECT id, name, email, phone, photo_url, email_verified, auth_provider, role,
+              country, country_code, dial_code, state, city, postal_code, address, location_json, created_at
        FROM users WHERE id = ?`
     )
     .get(userId) as Record<string, unknown>;
@@ -699,9 +724,15 @@ app.post('/api/auth/login', rateLimit(20, 60_000), (req, res) => {
     return;
   }
   const email = parsed.data.email.toLowerCase();
+  if (!checkRateBucket(`login-email:${email}`, 10, 60_000)) {
+    res.status(429).json({ error: 'Too many sign-in attempts for this email. Please wait a minute.' });
+    return;
+  }
   const row = db
     .prepare(
-      `SELECT id, name, email, phone, role, country, country_code, dial_code, state, city, postal_code, address, location_json, password_hash, password_salt, created_at
+      `SELECT id, name, email, phone, photo_url, email_verified, auth_provider, role,
+              country, country_code, dial_code, state, city, postal_code, address, location_json,
+              password_hash, password_salt, created_at
        FROM users WHERE email = ?`
     )
     .get(email) as (Record<string, unknown> & { id: number; password_hash: string; password_salt: string }) | undefined;
@@ -712,14 +743,364 @@ app.post('/api/auth/login', rateLimit(20, 60_000), (req, res) => {
   }
   const session = createSession(row.id);
   setSessionCookie(res, session.token, session.expiresAt);
-  const serialized = serializeUserRow(row);
-  if (isAdminEmail(String(row.email))) {
-    serialized.role = 'admin';
-  }
   res.json({
-    user: serialized,
+    user: serializeUserRow(row),
     token: session.token,
   });
+});
+
+// Public capability probe for Auth UI (never exposes secrets)
+app.get('/api/auth/providers', (_req, res) => {
+  const emailStatus = getEmailOtpProviderStatus();
+  res.json({
+    google: true,
+    emailOtp: emailStatus.configured,
+    emailOtpProvider: emailStatus.provider,
+    otpExpirySeconds: 300,
+    otpResendCooldownSeconds: 60,
+    otpMaxAttempts: 5,
+  });
+});
+
+const USER_SELECT_COLS = `id, name, email, phone, photo_url, email_verified, auth_provider, role,
+  country, country_code, dial_code, state, city, postal_code, address, location_json, created_at`;
+
+const OTP_EXPIRY_MS = 5 * 60_000;
+const OTP_RESEND_COOLDOWN_MS = 60_000;
+const OTP_MAX_ATTEMPTS = 5;
+
+function findOrCreateLinkedUser(params: {
+  provider: 'google' | 'email_otp';
+  providerUid: string;
+  email: string;
+  name?: string;
+  photoURL?: string;
+  country?: string;
+  countryCode?: string;
+  dialCode?: string;
+}): { userRow: Record<string, unknown>; isNew: boolean } {
+  const cleanEmail = params.email.trim().toLowerCase();
+  const displayName = (params.name || cleanEmail.split('@')[0] || 'Customer').trim().slice(0, 80);
+  const photoUrl = (params.photoURL || '').trim().slice(0, 500);
+
+  return db.transaction(() => {
+    // 1. Existing identity link takes priority
+    const linked = db
+      .prepare(`SELECT user_id FROM user_identities WHERE provider = ? AND provider_uid = ?`)
+      .get(params.provider, params.providerUid) as { user_id: number } | undefined;
+
+    if (linked) {
+      const existingById = db
+        .prepare(`SELECT ${USER_SELECT_COLS} FROM users WHERE id = ?`)
+        .get(linked.user_id) as Record<string, unknown> | undefined;
+      if (existingById) {
+        // Safely refresh verified flag and photo without EVER downgrading role
+        const nextPhoto = photoUrl || String(existingById.photo_url || '');
+        const nextRole =
+          isAdminEmail(String(existingById.email)) || String(existingById.role) === 'admin'
+            ? 'admin'
+            : String(existingById.role || 'customer');
+        db.prepare(`UPDATE users SET email_verified = 1, photo_url = ?, role = ? WHERE id = ?`).run(
+          nextPhoto,
+          nextRole,
+          linked.user_id
+        );
+        const refreshed = db
+          .prepare(`SELECT ${USER_SELECT_COLS} FROM users WHERE id = ?`)
+          .get(linked.user_id) as Record<string, unknown>;
+        return { userRow: refreshed, isNew: false };
+      }
+    }
+
+    // 2. Link to existing account with matching verified email (no duplicate account, preserve role!)
+    const existingByEmail = db
+      .prepare(`SELECT ${USER_SELECT_COLS} FROM users WHERE LOWER(email) = ?`)
+      .get(cleanEmail) as (Record<string, unknown> & { id: number; role: string; photo_url: string }) | undefined;
+
+    if (existingByEmail) {
+      const preservedRole =
+        isAdminEmail(cleanEmail) || existingByEmail.role === 'admin' ? 'admin' : existingByEmail.role;
+      const nextPhoto = photoUrl || existingByEmail.photo_url || '';
+      db.prepare(`UPDATE users SET email_verified = 1, photo_url = ?, role = ? WHERE id = ?`).run(
+        nextPhoto,
+        preservedRole,
+        existingByEmail.id
+      );
+      db.prepare(
+        `INSERT OR IGNORE INTO user_identities (user_id, provider, provider_uid, email)
+         VALUES (?, ?, ?, ?)`
+      ).run(existingByEmail.id, params.provider, params.providerUid, cleanEmail);
+      const refreshed = db
+        .prepare(`SELECT ${USER_SELECT_COLS} FROM users WHERE id = ?`)
+        .get(existingByEmail.id) as Record<string, unknown>;
+      return { userRow: refreshed, isNew: false };
+    }
+
+    // 3. Create new verified customer account (or admin only if in ADMIN_EMAILS)
+    const initialRole = isAdminEmail(cleanEmail) ? 'admin' : 'customer';
+    const randomUnusablePass = crypto.randomBytes(32).toString('hex');
+    const { hash, salt } = hashPassword(randomUnusablePass);
+    const inserted = db
+      .prepare(
+        `INSERT INTO users (
+          name, email, phone, password_hash, password_salt, role,
+          country, country_code, dial_code, email_verified, photo_url, auth_provider
+        ) VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+      )
+      .run(
+        displayName,
+        cleanEmail,
+        hash,
+        salt,
+        initialRole,
+        params.country || 'India',
+        params.countryCode || 'IN',
+        params.dialCode || '+91',
+        photoUrl,
+        params.provider
+      );
+    const newId = Number(inserted.lastInsertRowid);
+    db.prepare(
+      `INSERT INTO user_identities (user_id, provider, provider_uid, email)
+       VALUES (?, ?, ?, ?)`
+    ).run(newId, params.provider, params.providerUid, cleanEmail);
+    const created = db
+      .prepare(`SELECT ${USER_SELECT_COLS} FROM users WHERE id = ?`)
+      .get(newId) as Record<string, unknown>;
+    return { userRow: created, isNew: true };
+  })();
+}
+
+// Server-verified Firebase Google OAuth sign-in
+const googleAuthSchema = z.object({
+  idToken: z.string().min(50).max(4096),
+  country: z.string().trim().max(80).optional(),
+  country_code: z.string().trim().max(10).optional(),
+  dial_code: z.string().trim().max(10).optional(),
+});
+
+app.post('/api/auth/google', rateLimit(20, 60_000), async (req, res) => {
+  const parsed = googleAuthSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Valid Google sign-in token is required.' });
+    return;
+  }
+  try {
+    const identity = await verifyFirebaseGoogleIdToken(parsed.data.idToken);
+    const { userRow, isNew } = findOrCreateLinkedUser({
+      provider: 'google',
+      providerUid: identity.uid,
+      email: identity.email,
+      name: identity.name,
+      photoURL: identity.picture,
+      country: parsed.data.country,
+      countryCode: parsed.data.country_code,
+      dialCode: parsed.data.dial_code,
+    });
+    const session = createSession(Number(userRow.id));
+    setSessionCookie(res, session.token, session.expiresAt);
+    res.json({ user: serializeUserRow(userRow), token: session.token, isNew });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to verify Google sign-in.';
+    res.status(401).json({ error: message });
+  }
+});
+
+function issueEmailOtpRecord(email: string, purpose: 'login' | 'password_reset') {
+  const targetHash = hashOtpTarget('email', email);
+  const now = Date.now();
+  const latest = db
+    .prepare(
+      `SELECT id, resend_after FROM auth_otps
+       WHERE target_hash = ? AND channel = 'email' AND purpose = ?
+       ORDER BY id DESC LIMIT 1`
+    )
+    .get(targetHash, purpose) as { id: number; resend_after: string } | undefined;
+
+  if (latest) {
+    const waitMs = new Date(latest.resend_after).getTime() - now;
+    if (waitMs > 0) {
+      return {
+        ok: false as const,
+        retryAfterSeconds: Math.ceil(waitMs / 1000),
+      };
+    }
+  }
+
+  const code = generateNumericOtp();
+  const codeHash = hashOtpValue('email', purpose, email, code);
+  const expiresAt = new Date(now + OTP_EXPIRY_MS).toISOString();
+  const resendAfter = new Date(now + OTP_RESEND_COOLDOWN_MS).toISOString();
+
+  // Invalidate prior unused OTPs for this target & purpose
+  db.prepare(
+    `UPDATE auth_otps SET consumed_at = datetime('now')
+     WHERE target_hash = ? AND channel = 'email' AND purpose = ? AND consumed_at IS NULL`
+  ).run(targetHash, purpose);
+
+  const inserted = db
+    .prepare(
+      `INSERT INTO auth_otps (target_hash, channel, purpose, code_hash, expires_at, attempts, resend_after)
+       VALUES (?, 'email', ?, ?, ?, 0, ?)`
+    )
+    .run(targetHash, purpose, codeHash, expiresAt, resendAfter);
+
+  return {
+    ok: true as const,
+    otpId: Number(inserted.lastInsertRowid),
+    code,
+    expiresInSeconds: Math.floor(OTP_EXPIRY_MS / 1000),
+    resendAfterSeconds: Math.floor(OTP_RESEND_COOLDOWN_MS / 1000),
+  };
+}
+
+function verifyEmailOtpRecord(
+  email: string,
+  purpose: 'login' | 'password_reset',
+  code: string
+): { ok: true } | { ok: false; status: number; error: string } {
+  const targetHash = hashOtpTarget('email', email);
+  const row = db
+    .prepare(
+      `SELECT id, code_hash, expires_at, attempts, consumed_at
+       FROM auth_otps
+       WHERE target_hash = ? AND channel = 'email' AND purpose = ? AND consumed_at IS NULL
+       ORDER BY id DESC LIMIT 1`
+    )
+    .get(targetHash, purpose) as
+    | { id: number; code_hash: string; expires_at: string; attempts: number; consumed_at: string | null }
+    | undefined;
+
+  if (!row) {
+    return { ok: false, status: 400, error: 'No active OTP found. Please request a new code.' };
+  }
+  if (new Date(row.expires_at).getTime() < Date.now()) {
+    db.prepare(`UPDATE auth_otps SET consumed_at = datetime('now') WHERE id = ?`).run(row.id);
+    return { ok: false, status: 400, error: 'OTP has expired. Please request a new code.' };
+  }
+  if (row.attempts >= OTP_MAX_ATTEMPTS) {
+    db.prepare(`UPDATE auth_otps SET consumed_at = datetime('now') WHERE id = ?`).run(row.id);
+    return {
+      ok: false,
+      status: 429,
+      error: 'Maximum 5 incorrect attempts reached. Please request a new OTP.',
+    };
+  }
+
+  const candidateHash = hashOtpValue('email', purpose, email, code);
+  if (!timingSafeHashEquals(candidateHash, row.code_hash)) {
+    const nextAttempts = row.attempts + 1;
+    if (nextAttempts >= OTP_MAX_ATTEMPTS) {
+      db.prepare(`UPDATE auth_otps SET attempts = ?, consumed_at = datetime('now') WHERE id = ?`).run(
+        nextAttempts,
+        row.id
+      );
+      return {
+        ok: false,
+        status: 429,
+        error: 'Incorrect OTP. Maximum 5 attempts reached—please request a new OTP.',
+      };
+    }
+    db.prepare(`UPDATE auth_otps SET attempts = ? WHERE id = ?`).run(nextAttempts, row.id);
+    const remaining = OTP_MAX_ATTEMPTS - nextAttempts;
+    return {
+      ok: false,
+      status: 400,
+      error: `Invalid OTP code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`,
+    };
+  }
+
+  db.prepare(`UPDATE auth_otps SET consumed_at = datetime('now') WHERE id = ?`).run(row.id);
+  return { ok: true };
+}
+
+// Email OTP Send (requires real Brevo or Resend credentials — never returns fake OTP)
+const emailOtpSendSchema = z.object({
+  email: z.string().trim().email('Please enter a valid email address.').max(120),
+});
+
+app.post('/api/auth/otp/email/send', rateLimit(10, 60_000), async (req, res) => {
+  const parsed = emailOtpSendSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Enter a valid email address.' });
+    return;
+  }
+  const email = parsed.data.email.toLowerCase();
+  if (!checkRateBucket(`otp-email-hourly:${email}`, 5, 60 * 60_000)) {
+    res.status(429).json({
+      error: 'Too many OTP requests for this email. Please wait before trying again.',
+    });
+    return;
+  }
+
+  const status = getEmailOtpProviderStatus();
+  if (!status.configured) {
+    res.status(503).json({
+      error:
+        'Email OTP delivery is not configured on the server yet. Please ask the store owner to add BREVO_API_KEY and MAIL_FROM, or sign in with Google.',
+      code: 'EMAIL_PROVIDER_NOT_CONFIGURED',
+    });
+    return;
+  }
+
+  const issued = issueEmailOtpRecord(email, 'login');
+  if (!issued.ok) {
+    res.status(429).json({
+      error: `Please wait ${issued.retryAfterSeconds}s before requesting another OTP.`,
+      retryAfterSeconds: issued.retryAfterSeconds,
+    });
+    return;
+  }
+
+  try {
+    await sendEmailOtpMessage({ toEmail: email, code: issued.code, purpose: 'login' });
+    res.json({
+      message: 'A 6-digit verification code has been sent to your email.',
+      expiresInSeconds: issued.expiresInSeconds,
+      resendAfterSeconds: issued.resendAfterSeconds,
+    });
+  } catch {
+    // Delete unsent record so user is not blocked for 60s on provider outage
+    db.prepare(`DELETE FROM auth_otps WHERE id = ?`).run(issued.otpId);
+    res.status(502).json({
+      error: 'Unable to send OTP email right now. Please try again in a moment or use Google Sign-In.',
+    });
+  }
+});
+
+// Email OTP Verify
+const emailOtpVerifySchema = z.object({
+  email: z.string().trim().email('Please enter a valid email address.').max(120),
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP code.'),
+  country: z.string().trim().max(80).optional(),
+  country_code: z.string().trim().max(10).optional(),
+  dial_code: z.string().trim().max(10).optional(),
+});
+
+app.post('/api/auth/otp/email/verify', rateLimit(20, 60_000), (req, res) => {
+  const parsed = emailOtpVerifySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Enter a valid email and 6-digit OTP.' });
+    return;
+  }
+  const email = parsed.data.email.toLowerCase();
+  const check = verifyEmailOtpRecord(email, 'login', parsed.data.code);
+  if (!check.ok) {
+    res.status(check.status).json({ error: check.error });
+    return;
+  }
+
+  const { userRow, isNew } = findOrCreateLinkedUser({
+    provider: 'email_otp',
+    providerUid: email,
+    email,
+    country: parsed.data.country,
+    countryCode: parsed.data.country_code,
+    dialCode: parsed.data.dial_code,
+  });
+  const session = createSession(Number(userRow.id));
+  setSessionCookie(res, session.token, session.expiresAt);
+  res.json({ user: serializeUserRow(userRow), token: session.token, isNew });
 });
 
 app.post('/api/auth/logout', (req: AuthedRequest, res) => {
@@ -733,35 +1114,58 @@ app.get('/api/auth/me', (req: AuthedRequest, res) => {
 });
 
 const forgotSchema = z.object({ email: z.string().trim().email() });
-app.post('/api/auth/forgot-password', rateLimit(10, 60_000), (req, res) => {
+app.post('/api/auth/forgot-password', rateLimit(10, 60_000), async (req, res) => {
   const parsed = forgotSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Please enter a valid email address.' });
     return;
   }
-  const user = db.prepare(`SELECT id FROM users WHERE email = ?`).get(parsed.data.email.toLowerCase()) as
-    | { id: number }
-    | undefined;
-  if (!user) {
-    res.json({ message: 'If an account matches this email, a reset code has been generated.' });
+  const status = getEmailOtpProviderStatus();
+  if (!status.configured) {
+    res.status(503).json({
+      error:
+        'Password reset email service is not configured yet. Please sign in with Continue with Google or contact support.',
+      code: 'EMAIL_PROVIDER_NOT_CONFIGURED',
+    });
     return;
   }
-  const rawToken = crypto.randomBytes(4).toString('hex').toUpperCase();
-  const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
-  db.prepare(`INSERT INTO password_resets (token_hash, user_id, expires_at, used) VALUES (?, ?, ?, 0)`).run(
-    hashToken(rawToken),
-    user.id,
-    expiresAt
-  );
-  res.json({
-    message: 'Demo password reset code generated (valid for 15 minutes).',
-    demo_reset_code: rawToken,
-  });
+  const email = parsed.data.email.toLowerCase();
+  const user = db.prepare(`SELECT id FROM users WHERE LOWER(email) = ?`).get(email) as
+    | { id: number }
+    | undefined;
+  // Same response whether user exists or not (prevents account enumeration)
+  if (!user) {
+    res.json({
+      message: 'If an account matches this email, a 6-digit reset code has been sent.',
+      expiresInSeconds: 300,
+      resendAfterSeconds: 60,
+    });
+    return;
+  }
+  const issued = issueEmailOtpRecord(email, 'password_reset');
+  if (!issued.ok) {
+    res.status(429).json({
+      error: `Please wait ${issued.retryAfterSeconds}s before requesting another reset code.`,
+      retryAfterSeconds: issued.retryAfterSeconds,
+    });
+    return;
+  }
+  try {
+    await sendEmailOtpMessage({ toEmail: email, code: issued.code, purpose: 'password_reset' });
+    res.json({
+      message: 'If an account matches this email, a 6-digit reset code has been sent.',
+      expiresInSeconds: issued.expiresInSeconds,
+      resendAfterSeconds: issued.resendAfterSeconds,
+    });
+  } catch {
+    db.prepare(`DELETE FROM auth_otps WHERE id = ?`).run(issued.otpId);
+    res.status(502).json({ error: 'Unable to send reset code email right now.' });
+  }
 });
 
 const resetSchema = z.object({
   email: z.string().trim().email(),
-  code: z.string().trim().min(4),
+  code: z.string().trim().min(4).max(16),
   new_password: z.string().min(6, 'Password must be at least 6 characters.').max(128),
 });
 app.post('/api/auth/reset-password', rateLimit(10, 60_000), (req, res) => {
@@ -770,28 +1174,48 @@ app.post('/api/auth/reset-password', rateLimit(10, 60_000), (req, res) => {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid reset input.' });
     return;
   }
-  const user = db.prepare(`SELECT id FROM users WHERE email = ?`).get(parsed.data.email.toLowerCase()) as
+  const email = parsed.data.email.toLowerCase();
+  const user = db.prepare(`SELECT id FROM users WHERE LOWER(email) = ?`).get(email) as
     | { id: number }
     | undefined;
   if (!user) {
     res.status(400).json({ error: 'Invalid reset code or email.' });
     return;
   }
-  const row = db
-    .prepare(
-      `SELECT token_hash, expires_at, used FROM password_resets
-       WHERE token_hash = ? AND user_id = ? AND used = 0`
-    )
-    .get(hashToken(parsed.data.code.trim().toUpperCase()), user.id) as
-    | { token_hash: string; expires_at: string; used: number }
-    | undefined;
-  if (!row || new Date(row.expires_at).getTime() < Date.now()) {
-    res.status(400).json({ error: 'Reset code is invalid or expired.' });
+
+  let verified = false;
+  if (/^\d{6}$/.test(parsed.data.code.trim())) {
+    const otpCheck = verifyEmailOtpRecord(email, 'password_reset', parsed.data.code.trim());
+    if (!otpCheck.ok) {
+      res.status(otpCheck.status).json({ error: otpCheck.error });
+      return;
+    }
+    verified = true;
+  } else {
+    const row = db
+      .prepare(
+        `SELECT token_hash, expires_at, used FROM password_resets
+         WHERE token_hash = ? AND user_id = ? AND used = 0`
+      )
+      .get(hashToken(parsed.data.code.trim().toUpperCase()), user.id) as
+      | { token_hash: string; expires_at: string; used: number }
+      | undefined;
+    if (!row || new Date(row.expires_at).getTime() < Date.now()) {
+      res.status(400).json({ error: 'Reset code is invalid or expired.' });
+      return;
+    }
+    db.prepare(`UPDATE password_resets SET used = 1 WHERE token_hash = ?`).run(row.token_hash);
+    verified = true;
+  }
+
+  if (!verified) {
+    res.status(400).json({ error: 'Invalid reset code or email.' });
     return;
   }
   const { hash, salt } = hashPassword(parsed.data.new_password);
   db.prepare(`UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?`).run(hash, salt, user.id);
-  db.prepare(`UPDATE password_resets SET used = 1 WHERE token_hash = ?`).run(row.token_hash);
+  // Revoke all old sessions after password reset
+  db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(user.id);
   res.json({ message: 'Password updated successfully. You can now sign in.' });
 });
 
@@ -841,10 +1265,7 @@ app.put('/api/auth/profile', requireAuth, (req: AuthedRequest, res) => {
     req.user!.id
   );
   const updated = db
-    .prepare(
-      `SELECT id, name, email, phone, role, country, country_code, dial_code, state, city, postal_code, address, location_json, created_at
-       FROM users WHERE id = ?`
-    )
+    .prepare(`SELECT ${USER_SELECT_COLS} FROM users WHERE id = ?`)
     .get(req.user!.id) as Record<string, unknown>;
   res.json({ user: serializeUserRow(updated) });
 });
@@ -868,6 +1289,13 @@ app.put('/api/auth/password', requireAuth, (req: AuthedRequest, res) => {
   }
   const { hash, salt } = hashPassword(parsed.data.new_password);
   db.prepare(`UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?`).run(hash, salt, req.user!.id);
+  // Keep current session valid while revoking all other sessions
+  if (req.sessionToken) {
+    db.prepare(`DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`).run(
+      req.user!.id,
+      hashToken(req.sessionToken)
+    );
+  }
   res.json({ message: 'Password updated successfully.' });
 });
 

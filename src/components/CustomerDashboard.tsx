@@ -14,6 +14,7 @@ import {
   Sun,
   Moon,
   AlertCircle,
+  Users,
 } from 'lucide-react';
 import { apiRequest, formatINR, getStageIndex, ORDER_STAGES } from '../api';
 import {
@@ -53,6 +54,7 @@ interface CustomerDashboardProps {
   onTabChange: (tab: DashboardTab) => void;
   onUserUpdated: (u: User) => void;
   onLogout: () => void;
+  onSwitchAccount?: () => void;
   onOpenProduct: (slug: string) => void;
   onAddToCart: (p: Product, c: string, s: string) => void;
   onToggleWishlist: (id: number) => void;
@@ -72,6 +74,7 @@ export function CustomerDashboard({
   onTabChange,
   onUserUpdated,
   onLogout,
+  onSwitchAccount,
   onOpenProduct,
   onAddToCart,
   onToggleWishlist,
@@ -368,6 +371,14 @@ export function CustomerDashboard({
             );
           })}
           <div className="my-2 h-px bg-[#ECE8F4] dark:bg-[#2C224A]" />
+          {onSwitchAccount && (
+            <button
+              onClick={onSwitchAccount}
+              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-xs font-semibold text-[#5B3A9E] dark:text-[#CBB8FA] hover:bg-[#F5F1FC] dark:hover:bg-white/5 transition-colors cursor-pointer"
+            >
+              <Users className="w-4 h-4" /> Switch Account
+            </button>
+          )}
           <button
             onClick={onLogout}
             className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 transition-colors cursor-pointer"

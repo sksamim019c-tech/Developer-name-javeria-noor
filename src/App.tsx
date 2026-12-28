@@ -137,12 +137,20 @@ export default function App() {
     const p = window.location.pathname.replace(/\/+$/, '');
     return p === '/login' || p === '/signup' || p === '/register';
   });
-  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>(() => {
+  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register' | 'email-otp'>(() => {
     if (typeof window === 'undefined') return 'login';
     const p = window.location.pathname.replace(/\/+$/, '');
     return p === '/signup' || p === '/register' ? 'register' : 'login';
   });
-  const [pendingCheckoutAfterAuth, setPendingCheckoutAfterAuth] = useState(false);
+  const [authPromptContext, setAuthPromptContext] = useState<string>('');
+  type PendingAuthAction =
+    | { type: 'cart'; product: Product; color: string; size: string; qty: number; openDrawer: boolean }
+    | { type: 'buy-now'; product: Product; color: string; size: string; qty: number }
+    | { type: 'wishlist'; productId: number }
+    | { type: 'checkout' }
+    | { type: 'dashboard'; tab: DashboardTab }
+    | null;
+  const [pendingAuthAction, setPendingAuthAction] = useState<PendingAuthAction>(null);
 
   const [category, setCategory] = useState('all');
   const [collection, setCollection] = useState('');
@@ -341,9 +349,9 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Persist guest / Google cart & wishlist locally
+  // Persist guest cart & wishlist locally while signed out
   useEffect(() => {
-    if ((!user || user.authProvider === 'google') && !bootLoading) {
+    if (!user && !bootLoading) {
       try {
         localStorage.setItem(GUEST_CART_KEY, JSON.stringify(cartItems));
         localStorage.setItem(GUEST_WISH_KEY, JSON.stringify(Array.from(wishlistIds)));
@@ -448,7 +456,18 @@ export default function App() {
     });
   };
 
-  const isLocalAuthed = Boolean(user && user.authProvider !== 'google');
+  const isLocalAuthed = Boolean(user && (!FIRESTORE_SYNC_ENABLED || user.authProvider !== 'google'));
+
+  const openLoginPrompt = (
+    contextMessage: string,
+    action: PendingAuthAction,
+    mode: 'login' | 'register' | 'email-otp' = 'login'
+  ) => {
+    setPendingAuthAction(action);
+    setAuthPromptContext(contextMessage);
+    setAuthInitialMode(mode);
+    setAuthModalOpen(true);
+  };
 
   const handleAddToCart = async (
     product: Product,
@@ -463,6 +482,16 @@ export default function App() {
     }
     const selColor = color || product.colors[0]?.name || '';
     const selSize = size || product.sizes[0] || '';
+
+    if (!user) {
+      openLoginPrompt(
+        `Sign in to add "${product.name}" to your bag — you will return right here.`,
+        { type: 'cart', product, color: selColor, size: selSize, qty, openDrawer },
+        'login'
+      );
+      showToast('Please sign in to add items to your bag');
+      return;
+    }
 
     if (isLocalAuthed) {
       try {
@@ -480,41 +509,6 @@ export default function App() {
         showToast(err instanceof Error ? err.message : 'Unable to add item.', 'error');
         return;
       }
-    } else {
-      setCartItems((prev) => {
-        const key = `${product.id}__${selColor}__${selSize}`;
-        const existing = prev.find((i) => String(i.id) === key);
-        if (existing) {
-          return prev.map((i) =>
-            String(i.id) === key
-              ? { ...i, quantity: Math.min(product.stock, i.quantity + qty) }
-              : i
-          );
-        }
-        return [
-          {
-            id: key,
-            product_id: product.id,
-            slug: product.slug,
-            sku: product.sku,
-            name: product.name,
-            price: product.price,
-            original_price: product.original_price,
-            discount_percent: product.discount_percent,
-            stock: product.stock,
-            quantity: Math.min(product.stock, qty),
-            selected_color: selColor,
-            selected_size: selSize,
-            image_url: product.image_url,
-            image_position: product.image_position,
-            visual_kind: product.visual_kind,
-            visual_accent: product.visual_accent,
-            visual_bg: product.visual_bg,
-            category_name: product.category_name,
-          },
-          ...prev,
-        ];
-      });
     }
     triggerCartBump();
     showToast(`Added ${product.name} to your bag`);
@@ -522,14 +516,23 @@ export default function App() {
   };
 
   const handleBuyNow = async (product: Product, color: string, size: string, qty = 1) => {
-    await handleAddToCart(product, color, size, qty, false);
-    if (!user) {
-      setPendingCheckoutAfterAuth(true);
-      setAuthInitialMode('register');
-      setAuthModalOpen(true);
-    } else {
-      navigate('checkout');
+    if (product.stock < 1) {
+      showToast('This product is currently out of stock.', 'error');
+      return;
     }
+    const selColor = color || product.colors[0]?.name || '';
+    const selSize = size || product.sizes[0] || '';
+    if (!user) {
+      openLoginPrompt(
+        `Sign in to buy "${product.name}" and continue directly to checkout.`,
+        { type: 'buy-now', product, color: selColor, size: selSize, qty },
+        'login'
+      );
+      showToast('Please sign in to continue to checkout');
+      return;
+    }
+    await handleAddToCart(product, selColor, selSize, qty, false);
+    navigate('checkout');
   };
 
   const handleUpdateCartQty = async (id: number | string, qty: number) => {
@@ -564,6 +567,15 @@ export default function App() {
   };
 
   const handleToggleWishlist = async (productId: number) => {
+    if (!user) {
+      openLoginPrompt(
+        'Sign in to save items to your wishlist — you will return to this page.',
+        { type: 'wishlist', productId },
+        'login'
+      );
+      showToast('Please sign in to manage your wishlist');
+      return;
+    }
     if (isLocalAuthed) {
       try {
         const res = await apiRequest<{ added: boolean; product_ids: number[] }>(
@@ -575,45 +587,31 @@ export default function App() {
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Unable to update wishlist.', 'error');
       }
-    } else {
-      setWishlistIds((prev) => {
-        const next = new Set(prev);
-        if (next.has(productId)) {
-          next.delete(productId);
-          showToast('Removed from wishlist');
-        } else {
-          next.add(productId);
-          showToast('Saved to wishlist');
-        }
-        return next;
-      });
     }
   };
 
-  const handleAuthenticated = async (authedUser: User, source: 'google' | 'local' = 'local') => {
+  const handleAuthenticated = async (
+    authedUser: User,
+    _source: 'google' | 'email_otp' | 'local' = 'local'
+  ) => {
     setUser(authedUser);
     if (authedUser.country_code) {
       setCountry(getCountryByCode(authedUser.country_code));
     }
     showToast(`Welcome, ${authedUser.name.split(' ')[0]}!`);
 
-    if (source === 'google') {
-      if (pendingCheckoutAfterAuth) {
-        setPendingCheckoutAfterAuth(false);
-        navigate('checkout');
-      } else {
-        setDashboardTab('profile');
-        navigate('dashboard');
-      }
-      return;
-    }
+    const action = pendingAuthAction;
+    setPendingAuthAction(null);
+    setAuthPromptContext('');
 
+    // Safely preserve & merge any existing guest cart and wishlist items into SQLite
     const guestCartPayload = cartItems.map((i) => ({
       product_id: i.product_id,
       quantity: i.quantity,
       selected_color: i.selected_color,
       selected_size: i.selected_size,
     }));
+    const guestWishList = Array.from(wishlistIds);
 
     try {
       const cartRes =
@@ -627,21 +625,93 @@ export default function App() {
       localStorage.removeItem(GUEST_CART_KEY);
 
       const wishRes = await apiRequest<{ items: Product[] }>('/api/wishlist');
-      setWishlistIds(new Set(wishRes.items.map((p) => p.id)));
+      const mergedWish = new Set<number>(wishRes.items.map((p) => p.id));
+      for (const pid of guestWishList) {
+        if (!mergedWish.has(pid)) {
+          const toggleRes = await apiRequest<{ added: boolean; product_ids: number[] }>(
+            '/api/wishlist/toggle',
+            { method: 'POST', body: JSON.stringify({ product_id: pid }) }
+          ).catch(() => null);
+          if (toggleRes?.product_ids) {
+            toggleRes.product_ids.forEach((id) => mergedWish.add(id));
+          }
+        }
+      }
+      setWishlistIds(mergedWish);
+      localStorage.removeItem(GUEST_WISH_KEY);
     } catch {
       // ignore sync edge errors
     }
 
-    if (pendingCheckoutAfterAuth) {
-      setPendingCheckoutAfterAuth(false);
+    // Complete the exact pending shopping action while keeping the customer on their shopping page
+    if (action?.type === 'cart') {
+      try {
+        const res = await apiRequest<{ items: CartItem[] }>('/api/cart', {
+          method: 'POST',
+          body: JSON.stringify({
+            product_id: action.product.id,
+            quantity: action.qty,
+            selected_color: action.color,
+            selected_size: action.size,
+          }),
+        });
+        setCartItems(res.items);
+        triggerCartBump();
+        showToast(`Added ${action.product.name} to your bag`);
+        if (action.openDrawer) setCartDrawerOpen(true);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to add item.', 'error');
+      }
+      return;
+    }
+    if (action?.type === 'buy-now') {
+      try {
+        const res = await apiRequest<{ items: CartItem[] }>('/api/cart', {
+          method: 'POST',
+          body: JSON.stringify({
+            product_id: action.product.id,
+            quantity: action.qty,
+            selected_color: action.color,
+            selected_size: action.size,
+          }),
+        });
+        setCartItems(res.items);
+        navigate('checkout');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Unable to start checkout.', 'error');
+      }
+      return;
+    }
+    if (action?.type === 'wishlist') {
+      try {
+        const res = await apiRequest<{ added: boolean; product_ids: number[] }>(
+          '/api/wishlist/toggle',
+          { method: 'POST', body: JSON.stringify({ product_id: action.productId }) }
+        );
+        setWishlistIds(new Set(res.product_ids));
+        showToast(res.added ? 'Saved to wishlist' : 'Removed from wishlist');
+      } catch {
+        // stay on current shopping page
+      }
+      return;
+    }
+    if (action?.type === 'checkout') {
       navigate('checkout');
-    } else {
-      setDashboardTab('profile');
+      return;
+    }
+    if (action?.type === 'dashboard') {
+      setDashboardTab(action.tab);
       navigate('dashboard');
+      return;
+    }
+
+    // If user opened /login directly, return clean path without forcing dashboard override when browsing
+    if (window.location.pathname === '/login' || window.location.pathname === '/signup' || window.location.pathname === '/register') {
+      window.history.replaceState({}, '', '/');
     }
   };
 
-  const handleLogout = async () => {
+  const performSignOut = async () => {
     try {
       await signOutFromFirebase();
     } catch {
@@ -653,15 +723,33 @@ export default function App() {
     setCartItems([]);
     setWishlistIds(new Set());
     setAppliedCoupon(null);
+    try {
+      localStorage.removeItem(GUEST_CART_KEY);
+      localStorage.removeItem(GUEST_WISH_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleLogout = async () => {
+    await performSignOut();
     showToast('Signed out safely');
     navigate('home');
   };
 
+  const handleSwitchAccount = async () => {
+    await performSignOut();
+    showToast('Signed out — choose another account');
+    openLoginPrompt('Choose a Google account or sign in with Email OTP', null, 'login');
+  };
+
   const handleProceedCheckout = () => {
     if (!user) {
-      setPendingCheckoutAfterAuth(true);
-      setAuthInitialMode('register');
-      setAuthModalOpen(true);
+      openLoginPrompt(
+        'Sign in to place your order — your bag stays saved.',
+        { type: 'checkout' },
+        'login'
+      );
       return;
     }
     navigate('checkout');
@@ -815,8 +903,11 @@ export default function App() {
 
   const openWishlist = () => {
     if (!user) {
-      setAuthInitialMode('login');
-      setAuthModalOpen(true);
+      openLoginPrompt(
+        'Sign in to manage your saved wishlist.',
+        { type: 'dashboard', tab: 'wishlist' },
+        'login'
+      );
       showToast('Sign in to manage your saved wishlist');
       return;
     }
@@ -826,8 +917,11 @@ export default function App() {
 
   const openAccount = () => {
     if (!user) {
-      setAuthInitialMode('login');
-      setAuthModalOpen(true);
+      openLoginPrompt(
+        'Sign in to view your orders, tracking, and saved addresses.',
+        { type: 'dashboard', tab: 'profile' },
+        'login'
+      );
       return;
     }
     navigate('dashboard');
@@ -1042,6 +1136,7 @@ export default function App() {
               onTabChange={setDashboardTab}
               onUserUpdated={setUser}
               onLogout={handleLogout}
+              onSwitchAccount={handleSwitchAccount}
               onOpenProduct={handleOpenProduct}
               onAddToCart={(p, c, s) => handleAddToCart(p, c, s, 1, true)}
               onToggleWishlist={handleToggleWishlist}
@@ -1091,10 +1186,12 @@ export default function App() {
       <AuthModal
         open={authModalOpen}
         initialMode={authInitialMode}
+        promptContext={authPromptContext}
         defaultCountryCode={country.code}
         onClose={() => {
           setAuthModalOpen(false);
-          setPendingCheckoutAfterAuth(false);
+          setPendingAuthAction(null);
+          setAuthPromptContext('');
         }}
         onAuthenticated={handleAuthenticated}
         onAuthWarning={(msg) => showToast(msg, 'error')}

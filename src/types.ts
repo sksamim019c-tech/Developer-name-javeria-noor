@@ -141,7 +141,9 @@ export interface User {
   phone: string;
   photoURL?: string;
   role: string;
-  authProvider?: 'google' | 'local';
+  authProvider?: 'google' | 'email_otp' | 'local';
+  auth_provider?: string;
+  email_verified?: boolean;
   country?: string;
   country_code?: string;
   dial_code?: string;
