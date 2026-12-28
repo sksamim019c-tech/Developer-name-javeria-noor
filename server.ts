@@ -123,6 +123,15 @@ app.use((req, res, next) => {
     res.status(403).type('text/plain').send('Forbidden');
     return;
   }
+  // Disable built-in website Admin Panel UI & public /admin routes.
+  // Backend admin APIs remain active at /api/admin/* for the external Admin APK.
+  const isLegacyAdminPath = normalized === '/admin' || normalized.startsWith('/admin/');
+  const isLegacyAdminQuery =
+    !normalized.startsWith('/api/') && (req.query.admin === '1' || req.query.admin === 'true');
+  if (isLegacyAdminPath || isLegacyAdminQuery) {
+    res.status(404).type('text/plain').send('Not Found');
+    return;
+  }
   next();
 });
 
@@ -140,6 +149,27 @@ app.use('/uploads', (req, res, next) => {
   next();
 });
 app.use('/uploads', express.static(uploadsDir, { dotfiles: 'deny', index: false }));
+
+// Optional strict CORS allowlist for WebView/hybrid Admin APK clients (native OkHttp/Retrofit needs no CORS)
+const corsAllowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+app.use('/api', (req, res, next) => {
+  const origin = (req.headers.origin || '').replace(/\/+$/, '');
+  if (origin && corsAllowedOrigins.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+  }
+  next();
+});
 
 app.use('/api', verifyCsrfHeader);
 app.use('/api', attachAuth);

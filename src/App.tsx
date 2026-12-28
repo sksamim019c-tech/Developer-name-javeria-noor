@@ -32,7 +32,6 @@ import { QuickViewModal } from './components/QuickViewModal';
 import { Footer } from './components/Footer';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { MobilesView } from './components/MobilesView';
-import { AdminPanel } from './components/AdminPanel';
 import type {
   AppView,
   Banner,
@@ -115,15 +114,9 @@ export default function App() {
   const [bootLoading, setBootLoading] = useState(true);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [firestoreProducts, setFirestoreProducts] = useState<Product[]>([]);
-  const [firestoreSyncError, setFirestoreSyncError] = useState('');
 
   // Navigation & filters (remember last browsing view + scroll position!)
-  const [view, setView] = useState<AppView>(() =>
-    typeof window !== 'undefined' &&
-    (window.location.search.includes('admin=1') || window.location.pathname.replace(/\/+$/, '') === '/admin')
-      ? 'admin'
-      : 'home'
-  );
+  const [view, setView] = useState<AppView>('home');
   const [selectedProductSlug, setSelectedProductSlug] = useState<string>('');
   const lastListViewRef = useRef<AppView>('shop');
   const savedScrollRef = useRef<number>(0);
@@ -334,17 +327,13 @@ export default function App() {
   useEffect(() => {
     if (!FIRESTORE_SYNC_ENABLED) {
       setFirestoreProducts([]);
-      setFirestoreSyncError('');
       return;
     }
     const unsubscribe = subscribeFirestoreProducts(
       (list) => {
         setFirestoreProducts(list);
-        setFirestoreSyncError('');
       },
-      (msg) => {
-        setFirestoreSyncError(msg);
-      }
+      () => {}
     );
     return unsubscribe;
   }, []);
@@ -1070,20 +1059,6 @@ export default function App() {
               onBuyNow={handleBuyNow}
               onToggleWishlist={handleToggleWishlist}
               onQuickView={setQuickViewProduct}
-            />
-          )}
-
-          {view === 'admin' && (
-            <AdminPanel
-              user={user}
-              sqliteProducts={allProducts}
-              firestoreProducts={firestoreProducts}
-              firestoreSyncError={firestoreSyncError}
-              onUserUpdated={setUser}
-              onStorefrontChanged={() => {
-                void refreshStorefront();
-              }}
-              onBackToStore={() => navigate('home')}
             />
           )}
 

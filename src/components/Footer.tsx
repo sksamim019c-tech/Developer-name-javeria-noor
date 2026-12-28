@@ -161,11 +161,6 @@ export function Footer({ onNavigate, onSelectCategory }: FooterProps) {
                 College Project Docs &amp; Contact
               </button>
             </li>
-            <li>
-              <button onClick={() => onNavigate('admin')} className="hover:text-[#5B3A9E] dark:hover:text-white cursor-pointer font-semibold">
-                Admin Console
-              </button>
-            </li>
           </ul>
         </div>
 

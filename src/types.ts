@@ -267,7 +267,6 @@ export type AppView =
   | 'checkout'
   | 'order-confirmation'
   | 'dashboard'
-  | 'admin'
   | 'about';
 
 export type DashboardTab =
