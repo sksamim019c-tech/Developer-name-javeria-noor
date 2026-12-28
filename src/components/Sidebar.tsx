@@ -197,26 +197,9 @@ export function Sidebar({
   );
 
   return (
-    <>
-      {/* Desktop persistent left sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-[236px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen z-30 shadow-xl shadow-[#180E38]/10">
-        {navContent}
-      </aside>
-
-      {/* Mobile slide-over drawer */}
-      {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div
-            className="fixed inset-0 bg-[#120C26]/55 backdrop-blur-xs"
-            onClick={onCloseMobile}
-            aria-hidden="true"
-          />
-          <aside className="relative w-[272px] max-w-[82vw] h-full animate-drawer-left shadow-2xl z-10">
-            {navContent}
-          </aside>
-        </div>
-      )}
-    </>
+    <aside className="flex flex-col w-[224px] shrink-0 sticky top-0 h-screen z-30 shadow-xl shadow-[#180E38]/10">
+      {navContent}
+    </aside>
   );
 }
 

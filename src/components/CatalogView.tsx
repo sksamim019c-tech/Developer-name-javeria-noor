@@ -295,7 +295,7 @@ export function CatalogView({
 
       {/* Product Grid / List — 2 cards per row on mobile */}
       {loading ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+        <div className="grid grid-cols-4 gap-4">
           {Array.from({ length: 8 }).map((_, i) => (
             <ProductCardSkeleton key={i} />
           ))}
@@ -317,7 +317,7 @@ export function CatalogView({
         </div>
       ) : viewMode === 'grid' ? (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+          <div className="grid grid-cols-4 gap-4">
             {displayedProducts.map((product) => (
               <ProductCard
                 key={product.id}

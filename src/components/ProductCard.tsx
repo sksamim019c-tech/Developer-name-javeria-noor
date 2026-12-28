@@ -192,7 +192,7 @@ export function ProductCard({
             </span>
           )}
           {product.discount_percent >= 20 && !product.badge?.includes('%') && (
-            <span className="bg-[#B84A73]/95 text-white text-[9px] sm:text-[10px] font-bold tracking-wide px-1.5 py-0.5 rounded animate-pulse">
+            <span className="bg-[#B84A73]/95 text-white text-[10px] font-bold tracking-wide px-1.5 py-0.5 rounded tabular-nums">
               -{product.discount_percent}%
             </span>
           )}

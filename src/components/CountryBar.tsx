@@ -33,9 +33,9 @@ export function CountryBar({ country, countries, onCountryChange }: CountryBarPr
 
   return (
     <div className="bg-[#281B54] dark:bg-[#0D081D] text-[#EDE7FA] border-b border-white/10">
-      <div className="px-3 sm:px-4 lg:px-7 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px]">
+      <div className="px-5 py-1.5 flex items-center justify-between gap-4 text-[11px]">
         {/* Left: Live Local Time + Delivery Estimate + Free Shipping */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
+        <div className="flex items-center gap-4 min-w-0">
           <span className="inline-flex items-center gap-1.5 font-semibold text-white whitespace-nowrap">
             <span>{country.flag}</span>
             <span>{country.name}</span>
@@ -66,10 +66,10 @@ export function CountryBar({ country, countries, onCountryChange }: CountryBarPr
           )}
         </div>
 
-        {/* Right: Quick Country/Currency Switcher (works on mobile & desktop!) */}
+        {/* Right: Quick Country/Currency Switcher (same on mobile & desktop) */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <Globe className="w-3 h-3 text-[#B9A4ED] hidden sm:block" />
-          <div className="hidden sm:flex items-center gap-1">
+          <Globe className="w-3 h-3 text-[#B9A4ED]" />
+          <div className="flex items-center gap-1">
             {quickCountries.map((c) => (
               <button
                 key={c.code}
@@ -86,24 +86,8 @@ export function CountryBar({ country, countries, onCountryChange }: CountryBarPr
             ))}
           </div>
 
-          <select
-            aria-label="Select country and currency"
-            value={country.code}
-            onChange={(e) => {
-              const found = countries.find((c) => c.code === e.target.value);
-              if (found) onCountryChange(found);
-            }}
-            className="sm:hidden h-7 px-2 rounded-md bg-white/10 border border-white/20 text-[11px] font-semibold text-white focus:outline-none"
-          >
-            {countries.map((c) => (
-              <option key={c.code} value={c.code} className="text-[#1F1733]">
-                {c.flag} {c.code} · {c.currency}
-              </option>
-            ))}
-          </select>
-
           <span
-            className="hidden md:inline-flex items-center gap-1 text-[10px] text-[#BFB0E8] pl-1 border-l border-white/15 whitespace-nowrap"
+            className="inline-flex items-center gap-1 text-[10px] text-[#BFB0E8] pl-1.5 border-l border-white/15 whitespace-nowrap"
             title="Exact GPS location is only requested if you grant permission during checkout or profile setup."
           >
             <ShieldCheck className="w-3 h-3 text-emerald-300" />

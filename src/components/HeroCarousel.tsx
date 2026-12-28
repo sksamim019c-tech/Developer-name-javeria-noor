@@ -31,12 +31,12 @@ export function HeroCarousel({ banners, onShopCategory, onExploreAll }: HeroCaro
 
   return (
     <section
-      className="relative overflow-hidden mx-4 lg:mx-7 mt-4 rounded-2xl shadow-sm"
+      className="relative overflow-hidden mx-6 mt-4 rounded-2xl shadow-sm"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       aria-label="Featured promotions"
     >
-      <div className="relative min-h-[360px] sm:min-h-[400px] lg:min-h-[440px] flex items-center">
+      <div className="relative h-[370px] flex items-center">
         {/* Background photography */}
         <img
           key={banner.id}
@@ -115,7 +115,7 @@ export function HeroCarousel({ banners, onShopCategory, onExploreAll }: HeroCaro
 
           {/* Trust Row matching Reference 1 */}
           <div
-            className={`hidden sm:flex items-center gap-6 mt-8 text-[11.5px] ${
+            className={`flex items-center gap-6 mt-6 text-[11.5px] ${
               isLight ? 'text-[#4A4162]' : 'text-[#DCD4F0]'
             }`}
           >
@@ -172,14 +172,14 @@ export function HeroCarousel({ banners, onShopCategory, onExploreAll }: HeroCaro
             <button
               onClick={() => setIndex((prev) => (prev - 1 + banners.length) % banners.length)}
               aria-label="Previous banner"
-              className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 dark:bg-[#1C1534]/80 hover:bg-white text-[#281B54] dark:text-white items-center justify-center shadow-sm transition-colors cursor-pointer"
+              className="flex absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 dark:bg-[#1C1534]/80 hover:bg-white text-[#281B54] dark:text-white items-center justify-center shadow-sm transition-colors cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               onClick={() => setIndex((prev) => (prev + 1) % banners.length)}
               aria-label="Next banner"
-              className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 dark:bg-[#1C1534]/80 hover:bg-white text-[#281B54] dark:text-white items-center justify-center shadow-sm transition-colors cursor-pointer"
+              className="flex absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 dark:bg-[#1C1534]/80 hover:bg-white text-[#281B54] dark:text-white items-center justify-center shadow-sm transition-colors cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>

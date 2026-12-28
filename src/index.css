@@ -17,8 +17,7 @@
 html,
 body {
   font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  overflow-x: hidden;
-  max-width: 100%;
+  overflow-x: clip;
   overflow-anchor: auto;
   scroll-behavior: smooth;
 }
@@ -163,4 +162,12 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(91, 58, 158, 0.55);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

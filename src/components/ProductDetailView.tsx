@@ -227,17 +227,17 @@ export function ProductDetailView({
   const currentSlide = gallerySlides[activeSlide] || gallerySlides[0];
 
   return (
-    <div className="px-3 sm:px-4 lg:px-7 py-5 sm:py-6 pb-24 lg:pb-10 animate-page-in">
+    <div className="px-6 py-6 pb-10 animate-page-in">
       <button
         onClick={onBack}
-        className="inline-flex items-center gap-2 text-xs font-semibold text-[#5B3A9E] dark:text-[#CBB8FA] hover:underline mb-4 sm:mb-5 cursor-pointer"
+        className="inline-flex items-center gap-2 text-xs font-semibold text-[#5B3A9E] dark:text-[#CBB8FA] hover:underline mb-4 cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4" /> Back to products
       </button>
 
-      {/* Main Split: Sticky Visual / 360° Viewer Left / Purchase Module Right */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        <div className="lg:col-span-6 lg:sticky lg:top-20 space-y-3">
+      {/* Main Split: Large Sticky Visual / 360° Viewer Left, Purchase Module Right (same on mobile & laptop) */}
+      <div className="grid grid-cols-12 gap-7 items-start">
+        <div className="col-span-6 sticky top-20 space-y-3">
           {product.category_slug === 'mobiles' || (product.frames_360 && product.frames_360.length >= 3) || (product.gallery && product.gallery.length > 1) ? (
             <Phone360Viewer
               name={product.name}
@@ -306,7 +306,7 @@ export function ProductDetailView({
           )}
         </div>
 
-        <div className="lg:col-span-6 space-y-5">
+        <div className="col-span-6 space-y-4">
           <div>
             <p className="text-xs uppercase tracking-[0.18em] text-[#7D6E9C] dark:text-[#B1A0D9] font-semibold">
               {product.category_name}
@@ -317,20 +317,12 @@ export function ProductDetailView({
               {product.name}
             </h1>
             <div className="flex flex-wrap items-center gap-3 mt-3">
-              <div className="flex items-center gap-1 text-[#E0A12C]">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Star
-                    key={i}
-                    className="w-4 h-4"
-                    fill={i < Math.round(product.rating) ? 'currentColor' : 'none'}
-                  />
-                ))}
-              </div>
-              <span className="text-xs font-semibold text-[#1F1733] dark:text-white tabular-nums">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#281B54] dark:bg-[#5B3A9E] text-white text-xs font-bold tabular-nums">
                 {product.rating.toFixed(1)}
+                <Star className="w-3.5 h-3.5 text-[#E0A12C] fill-[#E0A12C]" />
               </span>
               <span className="text-xs text-[#7D7396] dark:text-[#A498C2] tabular-nums">
-                ({product.review_count} ratings · {reviews.length} reviews)
+                {product.review_count} ratings · {reviews.length} reviews
               </span>
               <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                 {product.stock > 5
@@ -354,19 +346,19 @@ export function ProductDetailView({
             return (
               <>
                 <div className="flex flex-wrap items-baseline gap-3 pb-4 border-b border-[#ECE8F4] dark:border-[#2C224A] tabular-nums">
+                  {product.original_price > product.price && (
+                    <span className="text-sm font-bold text-[#9E3F65] dark:text-[#E59BB8]">
+                      ↓ {product.discount_percent}% off
+                    </span>
+                  )}
+                  {product.original_price > product.price && (
+                    <span className="text-base text-[#8D84A5] line-through">
+                      {localOrigStr}
+                    </span>
+                  )}
                   <span className="text-3xl font-bold text-[#1F1733] dark:text-white">
                     {localPriceStr}
                   </span>
-                  {product.original_price > product.price && (
-                    <>
-                      <span className="text-base text-[#8D84A5] line-through">
-                        {localOrigStr}
-                      </span>
-                      <span className="text-sm font-semibold text-[#9E3F65] dark:text-[#E59BB8]">
-                        Save {product.discount_percent}%
-                      </span>
-                    </>
-                  )}
                   {country.code !== 'IN' && (
                     <span className="text-xs text-[#7B6D99] dark:text-[#A798C8]">
                       (Base: ₹{Math.round(product.price).toLocaleString('en-IN')} INR)
@@ -527,7 +519,7 @@ export function ProductDetailView({
           </div>
 
           {/* Delivery Assurances */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+          <div className="grid grid-cols-3 gap-3 pt-2">
             <div className="flex items-center gap-2.5 p-3 rounded-xl bg-[#F8F6FC] dark:bg-[#1D1635] text-xs">
               <Globe className="w-4 h-4 text-[#5B3A9E] dark:text-[#C5B0F5] shrink-0" />
               <span className="text-[#4B4263] dark:text-[#CEC5E4]">
@@ -573,8 +565,8 @@ export function ProductDetailView({
       </div>
 
       {/* Reviews Section */}
-      <section className="mt-14 grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-7 space-y-4">
+      <section className="mt-14 grid grid-cols-12 gap-8">
+        <div className="col-span-7 space-y-4">
           <h2 className="font-display text-2xl font-medium text-[#1F1733] dark:text-white">
             Customer Reviews ({reviews.length})
           </h2>
@@ -613,7 +605,7 @@ export function ProductDetailView({
           )}
         </div>
 
-        <div className="lg:col-span-5">
+        <div className="col-span-5">
           <form
             onSubmit={handleReviewSubmit}
             className="p-5 rounded-xl bg-[#FAF8FE] dark:bg-[#19132E] border border-[#ECE8F4] dark:border-[#2C224A] space-y-3.5"
@@ -685,7 +677,7 @@ export function ProductDetailView({
           <h2 className="font-display text-2xl font-medium text-[#1F1733] dark:text-white mb-5">
             {product.category_slug === 'mobiles' ? 'Similar Mobiles' : 'Related Products'}
           </h2>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-5">
+          <div className="grid grid-cols-4 gap-4">
             {related.map((item) => (
               <ProductCard
                 key={item.id}
@@ -708,7 +700,7 @@ export function ProductDetailView({
           <h2 className="font-display text-2xl font-medium text-[#1F1733] dark:text-white mb-4">
             More Offers
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-4 gap-3">
             {offers.map((c) => (
               <div
                 key={c.code}
@@ -726,32 +718,6 @@ export function ProductDetailView({
           </div>
         </section>
       )}
-
-      {/* Sticky Bottom Buy Now Bar on Mobile */}
-      <div className="lg:hidden fixed bottom-[58px] left-0 right-0 z-30 bg-white/95 dark:bg-[#16102A]/95 backdrop-blur-md border-t border-[#E6DFEF] dark:border-[#2F2450] px-3 py-2.5 flex items-center gap-2 shadow-2xl">
-        <div className="min-w-0 pr-1">
-          <div className="text-[11px] text-[#7A6B9B] dark:text-[#AFA0CE] leading-none">Total</div>
-          <div className="text-base font-extrabold text-[#261452] dark:text-white tabular-nums">
-            {formatLocalPrice(product.price * qty, country)}
-          </div>
-        </div>
-        <button
-          disabled={product.stock === 0}
-          onClick={() => onAddToCart(product, selectedColor, selectedSize, qty)}
-          className="flex-1 h-10 rounded-xl bg-[#F4EEFD] dark:bg-[#2F2152] border border-[#D4C4F1] dark:border-[#4A367A] text-[#452189] dark:text-[#E1D5FA] text-xs font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.98] cursor-pointer"
-        >
-          <ShoppingBag className="w-3.5 h-3.5" />
-          Add to Bag
-        </button>
-        <button
-          disabled={product.stock === 0}
-          onClick={() => onBuyNow(product, selectedColor, selectedSize, qty)}
-          className="flex-1 h-10 rounded-xl bg-[#4E2A96] hover:bg-[#3F1F80] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-md active:scale-[0.98] cursor-pointer"
-        >
-          <Zap className="w-3.5 h-3.5" />
-          Buy Now
-        </button>
-      </div>
     </div>
   );
 }

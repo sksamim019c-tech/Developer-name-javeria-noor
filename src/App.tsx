@@ -30,7 +30,6 @@ import { AboutDocsView } from './components/AboutDocsView';
 import { AuthModal } from './components/AuthModal';
 import { QuickViewModal } from './components/QuickViewModal';
 import { Footer } from './components/Footer';
-import { MobileBottomNav } from './components/MobileBottomNav';
 import { MobilesView } from './components/MobilesView';
 import type {
   AppView,
@@ -1126,16 +1125,6 @@ export default function App() {
         <Footer onNavigate={navigate} onSelectCategory={handleSelectCategory} />
       </div>
 
-      <MobileBottomNav
-        currentView={view}
-        cartCount={cartCount}
-        wishlistCount={wishlistIds.size}
-        onNavigate={navigate}
-        onOpenWishlist={openWishlist}
-        onOpenCart={() => setCartDrawerOpen(true)}
-        onOpenAccount={openAccount}
-      />
-
       <CartDrawer
         open={cartDrawerOpen}
         items={cartItems}
@@ -1172,7 +1161,7 @@ export default function App() {
         onAuthWarning={(msg) => showToast(msg, 'error')}
       />
 
-      <div className="fixed bottom-16 lg:bottom-6 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+      <div className="fixed bottom-6 right-4 z-50 flex flex-col gap-2 pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}

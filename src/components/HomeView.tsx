@@ -21,10 +21,11 @@ import {
   Briefcase,
   Footprints,
   Watch,
+  Gamepad2,
 } from 'lucide-react';
 import { HeroCarousel } from './HeroCarousel';
 import { ProductCard, ProductCardSkeleton } from './ProductCard';
-import { COUNTRIES, type CountryOption } from '../data/countries';
+import { COUNTRIES, formatLocalPrice, type CountryOption } from '../data/countries';
 import type { Banner, Category, Coupon, Product, Review } from '../types';
 
 interface HomeViewProps {
@@ -378,14 +379,14 @@ export function HomeView({
     collectionKey: string,
     icon?: React.ReactNode
   ) => (
-    <section className="px-3 sm:px-4 lg:px-7 mt-9">
+    <section className="px-6 mt-8">
       <div className="flex items-end justify-between gap-3 mb-4">
         <div>
           <p className="inline-flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.18em] text-[#7A6A9B] dark:text-[#A998CF] font-semibold">
             {icon}
             {kicker}
           </p>
-          <h2 className="font-display text-xl sm:text-2xl lg:text-[28px] font-medium text-[#1F1733] dark:text-white mt-0.5">
+          <h2 className="font-display text-[26px] font-medium text-[#1F1733] dark:text-white mt-0.5">
             {title}
           </h2>
         </div>
@@ -397,7 +398,7 @@ export function HomeView({
         </button>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+      <div className="grid grid-cols-4 gap-4">
         {loading
           ? Array.from({ length: 4 }).map((_, i) => <ProductCardSkeleton key={i} />)
           : items.map((product) => (
@@ -416,39 +417,91 @@ export function HomeView({
     </section>
   );
 
+  // Flipkart-inspired primary category icons (exact LUXORA theme colours)
+  const primaryCategoryTiles: {
+    key: string;
+    label: string;
+    icon: typeof Shirt;
+    onClick: () => void;
+    active?: boolean;
+  }[] = [
+    { key: 'for-you', label: 'For You', icon: ShoppingBag, onClick: onOpenShop, active: true },
+    { key: 'fashion', label: 'Fashion', icon: Shirt, onClick: () => onSelectCategory('fashion') },
+    { key: 'mobiles', label: 'Mobiles', icon: Smartphone, onClick: () => onSelectCategory('mobiles') },
+    { key: 'gadgets', label: 'Gadgets', icon: Watch, onClick: () => onSelectCategory('mobile-accessories') },
+    { key: 'electronics', label: 'Electronics', icon: Headphones, onClick: () => onSelectCategory('electronics') },
+    { key: 'beauty', label: 'Beauty', icon: Sparkles, onClick: () => onSelectCategory('beauty-personal-care') },
+    { key: 'home', label: 'Home', icon: Home, onClick: () => onSelectCategory('home-kitchen') },
+    {
+      key: 'gaming',
+      label: 'Gaming',
+      icon: Gamepad2,
+      onClick: () => onSelectCategory('electronics'),
+    },
+  ];
+
+  // Top discounted real products for the featured deals strip
+  const topDeals = [...allProducts]
+    .filter((p) => Boolean(p.image_url) && p.discount_percent > 0)
+    .sort((a, b) => b.discount_percent - a.discount_percent || b.review_count - a.review_count)
+    .slice(0, 6);
+
   return (
     <div className="animate-page-in">
-      {/* 1. Animated Auto-Sliding Hero Carousel */}
-      <HeroCarousel
-        banners={banners}
-        onShopCategory={onSelectCategory}
-        onExploreAll={onOpenShop}
-      />
+      {/* 1. Compact Icon Category Bar (Flipkart-inspired structure, LUXORA purple palette) */}
+      <section className="px-6 pt-3" aria-label="Shop by category">
+        <div className="bg-white dark:bg-[#19132E] rounded-xl border border-[#ECE8F4] dark:border-[#2C224A] px-3 py-2.5 shadow-xs">
+          <div className="flex items-stretch justify-between gap-2 overflow-x-auto no-scrollbar">
+            {primaryCategoryTiles.map((tile) => {
+              const Icon = tile.icon;
+              return (
+                <button
+                  key={tile.key}
+                  type="button"
+                  onClick={tile.onClick}
+                  className="group flex flex-col items-center justify-center gap-1.5 min-w-[78px] flex-1 py-1.5 px-2 rounded-lg hover:bg-[#F5F1FC] dark:hover:bg-white/5 transition-colors cursor-pointer"
+                >
+                  <span
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform duration-200 group-hover:scale-105 ${
+                      tile.active
+                        ? 'bg-[#281B54] text-white dark:bg-[#5B3A9E]'
+                        : 'bg-[#F5F1FC] text-[#5B3A9E] dark:bg-[#251C42] dark:text-[#CBB8FA]'
+                    }`}
+                  >
+                    <Icon className="w-5 h-5" strokeWidth={1.8} />
+                  </span>
+                  <span
+                    className={`text-[11.5px] whitespace-nowrap leading-none ${
+                      tile.active
+                        ? 'font-bold text-[#281B54] dark:text-white'
+                        : 'font-semibold text-[#403657] dark:text-[#CFC5E8]'
+                    }`}
+                  >
+                    {tile.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-      {/* 2. Unified Category Strip (Pakistani, Indian, Western Fashion, Mobiles, Electronics & more) */}
-      <section className="px-3 sm:px-4 lg:px-7 mt-5" aria-label="Shop by category">
-        <div className="bg-white dark:bg-[#19132E] rounded-xl border border-[#ECE8F4] dark:border-[#2C224A] p-2.5 overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-max lg:flex-wrap lg:min-w-0">
+          {/* Secondary full catalog links (preserves all existing LUXORA categories) */}
+          <div className="mt-2 pt-2 border-t border-[#F0ECF7] dark:border-[#261E41] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <button
               onClick={onOpenShop}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DFD8EE] dark:border-[#362B5A] text-xs font-semibold text-[#281B54] dark:text-white hover:bg-[#F5F1FC] dark:hover:bg-white/5 cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#DFD8EE] dark:border-[#362B5A] text-[11px] font-semibold text-[#281B54] dark:text-white hover:bg-[#F5F1FC] dark:hover:bg-white/5 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <SlidersHorizontal className="w-3 h-3" />
               All ({allProducts.length})
             </button>
-            <div className="h-5 w-px bg-[#ECE8F4] dark:bg-[#2E244D] mx-0.5 hidden sm:block shrink-0" />
             {sortedCategories.map((cat) => {
               const Icon = CAT_ICONS[cat.icon] || ShoppingBag;
               return (
                 <button
                   key={cat.id}
                   onClick={() => onSelectCategory(cat.slug)}
-                  className="group inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#4D4466] dark:text-[#CFC5E8] hover:bg-[#F4F0FA] dark:hover:bg-white/5 hover:text-[#281B54] dark:hover:text-white transition-all cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-[#5A4F73] dark:text-[#C8BFE0] hover:bg-[#F4F0FA] dark:hover:bg-white/5 hover:text-[#281B54] dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Icon
-                    className="w-3.5 h-3.5 text-[#6A4CA8] dark:text-[#B9A4ED] transition-transform duration-200 group-hover:scale-125 group-hover:-rotate-6"
-                    strokeWidth={1.8}
-                  />
+                  <Icon className="w-3 h-3 text-[#6A4CA8] dark:text-[#B9A4ED]" strokeWidth={1.8} />
                   <span>{cat.name}</span>
                 </button>
               );
@@ -457,11 +510,71 @@ export function HomeView({
         </div>
       </section>
 
-      {/* 3. Pakistani / Indian / Western Signature Fashion Triptych */}
-      <section className="px-3 sm:px-4 lg:px-7 mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* 2. Animated Auto-Sliding Promotional Hero Banner */}
+      <HeroCarousel
+        banners={banners}
+        onShopCategory={onSelectCategory}
+        onExploreAll={onOpenShop}
+      />
+
+      {/* 3. Still Looking / Top Deals Horizontal Showcase (Flipkart-inspired strip in LUXORA colours) */}
+      {topDeals.length > 0 && (
+        <section className="px-6 mt-5" aria-label="Top deals for you">
+          <div className="rounded-2xl bg-[#281B54] dark:bg-[#1A1333] p-4 shadow-sm border border-[#3E2D73]/50">
+            <div className="flex items-center justify-between mb-3 px-1">
+              <div className="flex items-center gap-2">
+                <Tag className="w-4 h-4 text-[#D9C7FF]" />
+                <h2 className="text-[15px] font-semibold text-white tracking-wide">
+                  Top Deals picked for you
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSelectCollection('sale')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#DFD1FA] hover:text-white cursor-pointer whitespace-nowrap"
+              >
+                See all offers <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-6 gap-3">
+              {topDeals.map((deal) => (
+                <button
+                  key={deal.id}
+                  type="button"
+                  onClick={() => onOpenProduct(deal.slug)}
+                  className="group rounded-xl bg-white dark:bg-[#231B40] p-2 text-left hover:-translate-y-0.5 transition-transform cursor-pointer border border-transparent hover:border-[#CBB8FA]"
+                >
+                  <div className="relative aspect-square w-full rounded-lg overflow-hidden bg-[#F7F5FC] dark:bg-[#1A142F]">
+                    {deal.image_url && (
+                      <img
+                        src={deal.image_url}
+                        alt={deal.name}
+                        loading="lazy"
+                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                      />
+                    )}
+                    <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#B84A73] text-white text-[9.5px] font-bold tabular-nums">
+                      -{deal.discount_percent}%
+                    </span>
+                  </div>
+                  <p className="mt-2 text-[10.5px] text-[#6E6189] dark:text-[#AEA0D0] truncate">
+                    {deal.category_name}
+                  </p>
+                  <p className="text-xs font-bold text-[#1F1733] dark:text-white tabular-nums mt-0.5">
+                    {formatLocalPrice(deal.price, country)}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 4. Pakistani / Indian / Western Signature Fashion Triptych */}
+      <section className="px-6 mt-6 grid grid-cols-3 gap-4">
         <button
           onClick={() => onSelectCategory('pakistani-fashion')}
-          className="group relative rounded-2xl overflow-hidden h-[200px] sm:h-[220px] text-left cursor-pointer shadow-sm"
+          className="group relative rounded-2xl overflow-hidden h-[215px] text-left cursor-pointer shadow-sm"
         >
           <img
             src="/src/assets/images/pakistani_festive_suit_1798367909806.jpg"
@@ -564,12 +677,12 @@ export function HomeView({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-4 gap-4">
           {newDepartmentSpotlights.map((dept) => (
             <button
               key={dept.title}
               onClick={() => onSelectCategory(dept.slug)}
-              className="group relative rounded-2xl overflow-hidden h-[200px] sm:h-[235px] text-left cursor-pointer border border-[#ECE8F4] dark:border-[#2C224A] shadow-sm"
+              className="group relative rounded-2xl overflow-hidden h-[230px] text-left cursor-pointer border border-[#ECE8F4] dark:border-[#2C224A] shadow-sm"
             >
               <img
                 src={dept.image}
@@ -583,7 +696,7 @@ export function HomeView({
                 <p className="text-[10px] uppercase tracking-[0.16em] text-white/85 font-semibold">
                   {dept.tag}
                 </p>
-                <h3 className="font-display text-base sm:text-lg font-medium leading-snug mt-0.5">
+                <h3 className="font-display text-lg font-medium leading-snug mt-0.5">
                   {dept.title}
                 </h3>
                 <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-white/95">
@@ -596,14 +709,14 @@ export function HomeView({
       </section>
 
       {/* 5. Dedicated Fashion Collections & Exclusive Fashion Offers */}
-      <section className="px-3 sm:px-4 lg:px-7 mt-10">
+      <section className="px-6 mt-10">
         <div className="flex items-end justify-between gap-3 mb-4">
           <div>
             <p className="inline-flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.18em] text-[#7A6A9B] dark:text-[#A998CF] font-semibold">
               <Tag className="w-3.5 h-3.5 text-[#6D45BA]" />
               Exclusive Apparel Deals
             </p>
-            <h2 className="font-display text-xl sm:text-2xl lg:text-[28px] font-medium text-[#1F1733] dark:text-white mt-0.5">
+            <h2 className="font-display text-[26px] font-medium text-[#1F1733] dark:text-white mt-0.5">
               Fashion Collections &amp; Offers
             </h2>
           </div>
@@ -615,12 +728,12 @@ export function HomeView({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-4 gap-4">
           {fashionCollections.map((col) => (
             <button
               key={col.title}
               onClick={() => onSelectCategory(col.slug)}
-              className="group relative rounded-2xl overflow-hidden h-[200px] sm:h-[240px] text-left cursor-pointer border border-[#ECE8F4] dark:border-[#2C224A]"
+              className="group relative rounded-2xl overflow-hidden h-[235px] text-left cursor-pointer border border-[#ECE8F4] dark:border-[#2C224A]"
             >
               <img
                 src={col.image}
@@ -634,7 +747,7 @@ export function HomeView({
                 <p className="text-[10px] uppercase tracking-[0.18em] text-white/85 font-semibold">
                   {col.tag}
                 </p>
-                <h3 className="font-display text-base sm:text-lg font-medium leading-snug mt-0.5">
+                <h3 className="font-display text-lg font-medium leading-snug mt-0.5">
                   {col.title}
                 </h3>
                 <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-white/95">
@@ -646,7 +759,7 @@ export function HomeView({
         </div>
 
         {coupons.length > 0 && (
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="mt-4 grid grid-cols-4 gap-3">
             {coupons.slice(0, 4).map((c) => {
               const isCopied = copiedCode === c.code;
               return (
@@ -688,10 +801,10 @@ export function HomeView({
       </section>
 
       {/* 6. Dual Campaign Showcase */}
-      <section className="px-3 sm:px-4 lg:px-7 mt-10 grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+      <section className="px-6 mt-10 grid grid-cols-2 gap-5">
         <button
           onClick={() => onSelectCollection('festive')}
-          className="group relative rounded-2xl overflow-hidden h-[220px] sm:h-[250px] text-left cursor-pointer shadow-sm"
+          className="group relative rounded-2xl overflow-hidden h-[245px] text-left cursor-pointer shadow-sm"
         >
           <img
             src="/src/assets/images/velvet_wedding_collection_1798367910008.jpg"
@@ -841,7 +954,7 @@ export function HomeView({
               Loved by Shoppers
             </h2>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+          <div className="grid grid-cols-3 gap-5">
             {reviews.slice(0, 3).map((rev) => (
               <article
                 key={rev.id}

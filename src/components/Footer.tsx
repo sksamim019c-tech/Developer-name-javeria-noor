@@ -33,10 +33,10 @@ export function Footer({ onNavigate, onSelectCategory }: FooterProps) {
   }
 
   return (
-    <footer className="mt-16 border-t border-[#ECE8F4] dark:border-[#281F44] bg-[#FAF8FE] dark:bg-[#130E24] pb-20 lg:pb-0">
+    <footer className="mt-16 border-t border-[#ECE8F4] dark:border-[#281F44] bg-[#FAF8FE] dark:bg-[#130E24]">
       {/* Benefit & Newsletter strip matching Reference 1 */}
-      <div className="px-4 lg:px-7 py-7 border-b border-[#ECE8F4] dark:border-[#281F44]">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 items-center">
+      <div className="px-6 py-7 border-b border-[#ECE8F4] dark:border-[#281F44]">
+        <div className="grid grid-cols-4 gap-6 items-center">
           <div className="flex items-center gap-3.5">
             <div className="w-10 h-10 rounded-lg bg-[#EFEBF8] dark:bg-[#231B40] text-[#5B3A9E] dark:text-[#C5B0F5] flex items-center justify-center shrink-0">
               <Briefcase className="w-5 h-5" strokeWidth={1.7} />
@@ -103,7 +103,7 @@ export function Footer({ onNavigate, onSelectCategory }: FooterProps) {
       </div>
 
       {/* Main footer links */}
-      <div className="px-4 lg:px-7 py-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+      <div className="px-6 py-10 grid grid-cols-4 gap-8">
         <div>
           <div className="inline-block">
             <BrandMark tone="dark" compact />

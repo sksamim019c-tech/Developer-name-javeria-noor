@@ -4,7 +4,6 @@ import {
   Heart,
   User as UserIcon,
   ShoppingBag,
-  Menu,
   Sun,
   Moon,
   X,
@@ -124,45 +123,29 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-20 bg-white/95 dark:bg-[#140F26]/95 backdrop-blur-md border-b border-[#ECE8F4] dark:border-[#2A2048]">
-      <div className="px-4 lg:px-7 h-16 flex items-center justify-between gap-4">
-        {/* Left: Mobile hamburger + Primary Nav Links */}
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            onClick={onOpenMobileMenu}
-            className="lg:hidden p-2 -ml-1 rounded-lg text-[#281B54] dark:text-[#EAE4F7] hover:bg-[#F4F1FA] dark:hover:bg-white/10"
-            aria-label="Open menu"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <button
-            onClick={() => onNavigate('home')}
-            className="lg:hidden font-display font-semibold tracking-[0.18em] text-lg text-[#281B54] dark:text-white whitespace-nowrap shrink-0"
-          >
-            LUXORA
-          </button>
+      <div className="px-5 h-15 flex items-center justify-between gap-5">
+        {/* Left: Primary Nav Links */}
+        <nav className="flex items-center gap-5 shrink-0" aria-label="Primary navigation">
+          {navItems.map((item) => (
+            <button
+              key={item.label}
+              onClick={item.onClick}
+              className={`relative text-[13px] font-medium tracking-wide whitespace-nowrap shrink-0 py-1 cursor-pointer transition-colors ${
+                item.active
+                  ? 'text-[#4D2F93] dark:text-[#CBB8FA] font-semibold'
+                  : 'text-[#49405E] dark:text-[#C3BAD9] hover:text-[#281B54] dark:hover:text-white'
+              }`}
+            >
+              {item.label}
+              {item.active && (
+                <span className="block h-[2px] w-full bg-[#5B3A9E] dark:bg-[#B497F5] rounded-full mt-0.5" />
+              )}
+            </button>
+          ))}
+        </nav>
 
-          <nav className="hidden md:flex items-center gap-6" aria-label="Primary navigation">
-            {navItems.map((item) => (
-              <button
-                key={item.label}
-                onClick={item.onClick}
-                className={`relative text-[13px] font-medium tracking-wide whitespace-nowrap shrink-0 py-1 cursor-pointer transition-colors ${
-                  item.active
-                    ? 'text-[#4D2F93] dark:text-[#CBB8FA] font-semibold'
-                    : 'text-[#49405E] dark:text-[#C3BAD9] hover:text-[#281B54] dark:hover:text-white'
-                }`}
-              >
-                {item.label}
-                {item.active && (
-                  <span className="block h-[2px] w-full bg-[#5B3A9E] dark:bg-[#B497F5] rounded-full mt-0.5" />
-                )}
-              </button>
-            ))}
-          </nav>
-        </div>
-
-        {/* Center/Right: Sticky Search Bar with Suggestions */}
-        <div className="flex-1 max-w-[340px] relative hidden sm:block" ref={searchRef}>
+        {/* Center: Prominent Full-Width Search Bar with Live Suggestions */}
+        <div className="flex-1 min-w-[260px] max-w-2xl relative" ref={searchRef}>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -180,8 +163,8 @@ export function Header({
                 onSearchChange(e.target.value);
                 setShowSuggest(true);
               }}
-              placeholder="Search for products..."
-              className="w-full h-10 pl-10 pr-8 rounded-full bg-[#F7F5FC] dark:bg-[#1F1838] border border-[#E6E0F2] dark:border-[#342958] text-sm text-[#1E1733] dark:text-white placeholder:text-[#867C9E] focus:outline-none focus:border-[#5B3A9E] dark:focus:border-[#9E82E8] transition-colors"
+              placeholder="Search for fashion, mobiles, gadgets, beauty & more..."
+              className="w-full h-10 pl-10 pr-9 rounded-full bg-[#F7F5FC] dark:bg-[#1F1838] border border-[#E6E0F2] dark:border-[#342958] text-base text-[#1E1733] dark:text-white placeholder:text-[13.5px] placeholder:text-[#867C9E] focus:outline-none focus:border-[#5B3A9E] dark:focus:border-[#9E82E8] transition-colors"
             />
             {searchQuery && (
               <button
@@ -191,9 +174,9 @@ export function Header({
                   setSuggestions([]);
                 }}
                 aria-label="Clear search"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#867C9E] hover:text-[#281B54] dark:hover:text-white"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#867C9E] hover:text-[#281B54] dark:hover:text-white cursor-pointer"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             )}
           </form>
@@ -235,17 +218,15 @@ export function Header({
           )}
         </div>
 
-        {/* Right Action Icons */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        {/* Right Action Icons (always identical on mobile & laptop) */}
+        <div className="flex items-center gap-2 shrink-0">
           {onCountryChange && (
-            <div className="hidden lg:block">
-              <CountrySelector
-                value={country.code}
-                countries={countries}
-                onChange={onCountryChange}
-                compact
-              />
-            </div>
+            <CountrySelector
+              value={country.code}
+              countries={countries}
+              onChange={onCountryChange}
+              compact
+            />
           )}
           <button
             onClick={onToggleDark}
@@ -271,12 +252,12 @@ export function Header({
 
           <button
             onClick={onOpenAuth}
-            className="flex items-center gap-1.5 p-2 sm:px-2.5 rounded-full text-[#403657] dark:text-[#D9D0EF] hover:bg-[#F4F1FA] dark:hover:bg-white/10 transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-2 rounded-full text-[#403657] dark:text-[#D9D0EF] hover:bg-[#F4F1FA] dark:hover:bg-white/10 transition-colors cursor-pointer"
             aria-label={user ? 'Customer Dashboard' : 'Sign In'}
           >
             <UserIcon className="w-[19px] h-[19px]" strokeWidth={1.8} />
             {user && (
-              <span className="hidden xl:inline text-xs font-semibold max-w-[90px] truncate whitespace-nowrap">
+              <span className="text-xs font-semibold max-w-[90px] truncate whitespace-nowrap">
                 {user.name.split(' ')[0]}
               </span>
             )}
@@ -299,26 +280,6 @@ export function Header({
             )}
           </button>
         </div>
-      </div>
-
-      {/* Compact mobile search row */}
-      <div className="sm:hidden px-4 pb-2.5">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            onSearchSubmit(searchQuery);
-          }}
-          className="relative"
-        >
-          <Search className="w-4 h-4 text-[#7C7196] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search products..."
-            className="w-full h-9 pl-9 pr-4 rounded-full bg-[#F7F5FC] dark:bg-[#1F1838] border border-[#E6E0F2] dark:border-[#342958] text-sm text-[#1E1733] dark:text-white placeholder:text-[#867C9E] focus:outline-none focus:border-[#5B3A9E]"
-          />
-        </form>
       </div>
     </header>
   );

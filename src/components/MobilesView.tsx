@@ -291,7 +291,7 @@ export function MobilesView({
 
       {/* Phones Grid: 2 cols mobile, 3 cols tablet/laptop, 4 cols desktop, 5 on xl */}
       {loading ? (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-4">
+        <div className="grid grid-cols-4 2xl:grid-cols-5 gap-4">
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="rounded-2xl bg-[#F3EFFA] dark:bg-[#1E1736] h-72 animate-pulse" />
           ))}
@@ -311,7 +311,7 @@ export function MobilesView({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-4">
+          <div className="grid grid-cols-4 2xl:grid-cols-5 gap-4">
             {visibleItems.map((phone) => {
               const wish = wishlistIds.has(phone.id);
               const has360 = Boolean(phone.frames_360 && phone.frames_360.length >= 3);
