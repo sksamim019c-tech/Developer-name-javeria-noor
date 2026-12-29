@@ -31,6 +31,7 @@ import { AuthModal } from './components/AuthModal';
 import { QuickViewModal } from './components/QuickViewModal';
 import { Footer } from './components/Footer';
 import { MobilesView } from './components/MobilesView';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import type {
   AppView,
   Banner,
@@ -918,7 +919,7 @@ export default function App() {
   return (
     <div
       data-motion={settings.enable_animations ? settings.animation_speed || 'normal' : 'off'}
-      className="min-h-screen flex bg-[#FDFCFF] dark:bg-[#110D1F] text-[#1E1733] dark:text-[#F4F1FA] overflow-x-hidden"
+      className="min-h-screen flex bg-[#FDFCFF] dark:bg-[#110D1F] text-[#1E1733] dark:text-[#F4F1FA] overflow-x-clip"
     >
       <Sidebar
         categories={categories}
@@ -1161,7 +1162,20 @@ export default function App() {
         onAuthWarning={(msg) => showToast(msg, 'error')}
       />
 
-      <div className="fixed bottom-6 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+      <MobileBottomNav
+        currentView={view}
+        cartCount={cartCount}
+        wishlistCount={wishlistIds.size}
+        onNavigate={(v) => {
+          if (v === 'shop') handleClearFilters();
+          navigate(v);
+        }}
+        onOpenWishlist={openWishlist}
+        onOpenCart={() => navigate('cart')}
+        onOpenAccount={openAccount}
+      />
+
+      <div className="fixed bottom-16 lg:bottom-6 right-4 z-50 flex flex-col gap-2 pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}

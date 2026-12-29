@@ -33,28 +33,28 @@ export function CountryBar({ country, countries, onCountryChange }: CountryBarPr
 
   return (
     <div className="bg-[#281B54] dark:bg-[#0D081D] text-[#EDE7FA] border-b border-white/10">
-      <div className="px-5 py-1.5 flex items-center justify-between gap-4 text-[11px]">
+      <div className="px-3 sm:px-5 py-1.5 flex items-center justify-between gap-2 sm:gap-4 text-[11px]">
         {/* Left: Live Local Time + Delivery Estimate + Free Shipping */}
-        <div className="flex items-center gap-4 min-w-0">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-white whitespace-nowrap">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+          <span className="inline-flex items-center gap-1 font-semibold text-white whitespace-nowrap shrink-0">
             <span>{country.flag}</span>
-            <span>{country.name}</span>
-            <span className="text-[#C8B7F0] font-normal">({country.currency})</span>
+            <span className="hidden sm:inline">{country.name}</span>
+            <span className="text-[#C8B7F0] font-normal">{country.currency}</span>
           </span>
 
           {localTime && (
-            <span className="inline-flex items-center gap-1 text-[#DDD2F7] whitespace-nowrap tabular-nums">
+            <span className="hidden md:inline-flex items-center gap-1 text-[#DDD2F7] whitespace-nowrap tabular-nums">
               <Clock className="w-3 h-3 text-[#B9A4ED] shrink-0" />
               <span>Local: {localTime}</span>
             </span>
           )}
 
-          <span className="inline-flex items-center gap-1 text-[#DDD2F7] whitespace-nowrap">
+          <span className="inline-flex items-center gap-1 text-[#DDD2F7] min-w-0 truncate">
             <Truck className="w-3 h-3 text-[#B9A4ED] shrink-0" />
-            <span>
+            <span className="truncate">
               {country.supported
-                ? `Est. ${deliveryRange} · Free over ${formatLocalPrice(country.freeShippingAboveINR, country)}`
-                : 'Currently unavailable for delivery'}
+                ? `Est. ${deliveryRange} · Free ${formatLocalPrice(country.freeShippingAboveINR, country)}+`
+                : 'Currently unavailable'}
             </span>
           </span>
 
@@ -66,10 +66,27 @@ export function CountryBar({ country, countries, onCountryChange }: CountryBarPr
           )}
         </div>
 
-        {/* Right: Quick Country/Currency Switcher (same on mobile & desktop) */}
+        {/* Right: Mobile Select / Desktop Quick Country Switcher */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <Globe className="w-3 h-3 text-[#B9A4ED]" />
-          <div className="flex items-center gap-1">
+          <Globe className="w-3 h-3 text-[#B9A4ED] hidden sm:block" />
+
+          <select
+            aria-label="Select country and currency"
+            value={country.code}
+            onChange={(e) => {
+              const found = countries.find((c) => c.code === e.target.value);
+              if (found) onCountryChange(found);
+            }}
+            className="sm:hidden bg-[#3A2875] text-white text-[11px] font-semibold rounded px-1.5 py-0.5 border border-white/15 focus:outline-none"
+          >
+            {countries.map((c) => (
+              <option key={c.code} value={c.code} className="bg-[#281B54] text-white">
+                {c.flag} {c.currency}
+              </option>
+            ))}
+          </select>
+
+          <div className="hidden sm:flex items-center gap-1">
             {quickCountries.map((c) => (
               <button
                 key={c.code}
@@ -87,7 +104,7 @@ export function CountryBar({ country, countries, onCountryChange }: CountryBarPr
           </div>
 
           <span
-            className="inline-flex items-center gap-1 text-[10px] text-[#BFB0E8] pl-1.5 border-l border-white/15 whitespace-nowrap"
+            className="hidden lg:inline-flex items-center gap-1 text-[10px] text-[#BFB0E8] pl-1.5 border-l border-white/15 whitespace-nowrap"
             title="Exact GPS location is only requested if you grant permission during checkout or profile setup."
           >
             <ShieldCheck className="w-3 h-3 text-emerald-300" />

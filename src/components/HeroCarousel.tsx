@@ -31,12 +31,12 @@ export function HeroCarousel({ banners, onShopCategory, onExploreAll }: HeroCaro
 
   return (
     <section
-      className="relative overflow-hidden mx-6 mt-4 rounded-2xl shadow-sm"
+      className="relative overflow-hidden mx-3 lg:mx-6 mt-3 sm:mt-4 rounded-xl sm:rounded-2xl shadow-sm"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       aria-label="Featured promotions"
     >
-      <div className="relative h-[370px] flex items-center">
+      <div className="relative min-h-[210px] sm:min-h-[330px] lg:h-[385px] flex items-center">
         {/* Background photography */}
         <img
           key={banner.id}
@@ -57,9 +57,9 @@ export function HeroCarousel({ banners, onShopCategory, onExploreAll }: HeroCaro
         />
 
         {/* Copy block */}
-        <div className="relative z-10 w-full max-w-2xl px-6 sm:px-10 lg:px-14 py-10">
+        <div className="relative z-10 w-full max-w-2xl px-4 sm:px-10 lg:px-14 py-6 sm:py-10">
           <p
-            className={`text-[11px] font-semibold tracking-[0.2em] uppercase ${
+            className={`text-[10px] sm:text-[11px] font-semibold tracking-[0.2em] uppercase ${
               isLight ? 'text-[#5B3A9E]' : 'text-[#D6C8F8]'
             }`}
           >
@@ -67,7 +67,7 @@ export function HeroCarousel({ banners, onShopCategory, onExploreAll }: HeroCaro
           </p>
 
           <h1
-            className={`font-display mt-2.5 text-[clamp(2.1rem,4vw,3.55rem)] leading-[1.08] font-medium text-balance ${
+            className={`font-display mt-1.5 sm:mt-2.5 text-[clamp(1.45rem,4vw,3.55rem)] leading-[1.08] font-medium text-balance ${
               isLight ? 'text-[#201738]' : 'text-white'
             }`}
           >
@@ -82,14 +82,14 @@ export function HeroCarousel({ banners, onShopCategory, onExploreAll }: HeroCaro
           </h1>
 
           <p
-            className={`mt-4 text-sm sm:text-[15px] leading-relaxed max-w-md ${
+            className={`mt-2 sm:mt-4 text-xs sm:text-[15px] leading-relaxed max-w-md line-clamp-2 sm:line-clamp-none ${
               isLight ? 'text-[#4F4668]' : 'text-[#E3DCF5]'
             }`}
           >
             {banner.subtitle}
           </p>
 
-          <div className="mt-6 flex flex-wrap items-center gap-3">
+          <div className="mt-4 sm:mt-6 flex flex-wrap items-center gap-2 sm:gap-3">
             <button
               onClick={() => onShopCategory(banner.target_category)}
               className={`inline-flex items-center gap-2 px-6 py-2.5 rounded-lg text-xs font-semibold tracking-wide transition-all duration-150 cursor-pointer whitespace-nowrap ${
@@ -115,7 +115,7 @@ export function HeroCarousel({ banners, onShopCategory, onExploreAll }: HeroCaro
 
           {/* Trust Row matching Reference 1 */}
           <div
-            className={`flex items-center gap-6 mt-6 text-[11.5px] ${
+            className={`hidden sm:flex items-center gap-6 mt-6 text-[11.5px] ${
               isLight ? 'text-[#4A4162]' : 'text-[#DCD4F0]'
             }`}
           >
@@ -172,14 +172,14 @@ export function HeroCarousel({ banners, onShopCategory, onExploreAll }: HeroCaro
             <button
               onClick={() => setIndex((prev) => (prev - 1 + banners.length) % banners.length)}
               aria-label="Previous banner"
-              className="flex absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 dark:bg-[#1C1534]/80 hover:bg-white text-[#281B54] dark:text-white items-center justify-center shadow-sm transition-colors cursor-pointer"
+              className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 dark:bg-[#1C1534]/80 hover:bg-white text-[#281B54] dark:text-white items-center justify-center shadow-sm transition-colors cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               onClick={() => setIndex((prev) => (prev + 1) % banners.length)}
               aria-label="Next banner"
-              className="flex absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 dark:bg-[#1C1534]/80 hover:bg-white text-[#281B54] dark:text-white items-center justify-center shadow-sm transition-colors cursor-pointer"
+              className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/80 dark:bg-[#1C1534]/80 hover:bg-white text-[#281B54] dark:text-white items-center justify-center shadow-sm transition-colors cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>

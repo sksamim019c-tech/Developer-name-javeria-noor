@@ -43,7 +43,7 @@ export function AboutDocsView() {
             Online Ordering &amp; Shopping Management System
           </h1>
           <p className="mt-3 text-sm text-[#DDD5F2] leading-relaxed">
-            LUXORA is a full-stack commercial-grade e-commerce storefront engineered to demonstrate secure customer authentication, relational SQLite persistence, real-time filtering, coupon calculation, simulated checkout, and end-to-end order tracking.
+            SEFA Bazaar is a full-stack commercial-grade e-commerce storefront engineered to demonstrate secure customer authentication, relational SQLite persistence, real-time filtering, coupon calculation, simulated checkout, and end-to-end order tracking.
           </p>
           <p className="mt-4 text-xs font-semibold tracking-wide text-[#F3ECFF]">
             Developed by Javeria Noor · React + TypeScript + Express.js + SQLite
@@ -203,7 +203,7 @@ export function AboutDocsView() {
                 <strong>Future Scope:</strong> Real payment gateway integration, email/SMS dispatch notifications, AI-based product recommendations, multi-vendor support, and the separate role-protected Admin Management Console.
               </p>
               <p>
-                <strong>Conclusion:</strong> LUXORA demonstrates how clean UI craftsmanship, strong backend validation, and relational database persistence come together to create a dependable online ordering experience.
+                <strong>Conclusion:</strong> SEFA Bazaar demonstrates how clean UI craftsmanship, strong backend validation, and relational database persistence come together to create a dependable online ordering experience.
               </p>
             </div>
           )}
@@ -254,7 +254,7 @@ export function AboutDocsView() {
           </p>
           <div className="space-y-3 pt-2 text-xs text-[#3D3354] dark:text-[#D5CBEB]">
             <p className="flex items-center gap-3">
-              <Mail className="w-4 h-4 text-[#5B3A9E] dark:text-[#C5B0F5]" /> support@luxora-demo.edu
+              <Mail className="w-4 h-4 text-[#5B3A9E] dark:text-[#C5B0F5]" /> support@sefabazaar-demo.edu
             </p>
             <p className="flex items-center gap-3">
               <Phone className="w-4 h-4 text-[#5B3A9E] dark:text-[#C5B0F5]" /> +91 98765 00123 (Demo Desk)

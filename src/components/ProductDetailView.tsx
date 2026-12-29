@@ -227,7 +227,7 @@ export function ProductDetailView({
   const currentSlide = gallerySlides[activeSlide] || gallerySlides[0];
 
   return (
-    <div className="px-6 py-6 pb-10 animate-page-in">
+    <div className="px-3 sm:px-4 lg:px-6 py-4 sm:py-6 pb-32 lg:pb-10 animate-page-in">
       <button
         onClick={onBack}
         className="inline-flex items-center gap-2 text-xs font-semibold text-[#5B3A9E] dark:text-[#CBB8FA] hover:underline mb-4 cursor-pointer"
@@ -235,9 +235,9 @@ export function ProductDetailView({
         <ArrowLeft className="w-4 h-4" /> Back to products
       </button>
 
-      {/* Main Split: Large Sticky Visual / 360° Viewer Left, Purchase Module Right (same on mobile & laptop) */}
-      <div className="grid grid-cols-12 gap-7 items-start">
-        <div className="col-span-6 sticky top-20 space-y-3">
+      {/* Main Split: Stacked on mobile, Sticky Visual Left + Purchase Module Right on desktop */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
+        <div className="lg:col-span-6 lg:sticky lg:top-20 space-y-3">
           {product.category_slug === 'mobiles' || (product.frames_360 && product.frames_360.length >= 3) || (product.gallery && product.gallery.length > 1) ? (
             <Phone360Viewer
               name={product.name}
@@ -306,7 +306,7 @@ export function ProductDetailView({
           )}
         </div>
 
-        <div className="col-span-6 space-y-4">
+        <div className="lg:col-span-6 space-y-4">
           <div>
             <p className="text-xs uppercase tracking-[0.18em] text-[#7D6E9C] dark:text-[#B1A0D9] font-semibold">
               {product.category_name}
@@ -519,7 +519,7 @@ export function ProductDetailView({
           </div>
 
           {/* Delivery Assurances */}
-          <div className="grid grid-cols-3 gap-3 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 pt-2">
             <div className="flex items-center gap-2.5 p-3 rounded-xl bg-[#F8F6FC] dark:bg-[#1D1635] text-xs">
               <Globe className="w-4 h-4 text-[#5B3A9E] dark:text-[#C5B0F5] shrink-0" />
               <span className="text-[#4B4263] dark:text-[#CEC5E4]">
@@ -558,15 +558,15 @@ export function ProductDetailView({
           <div className="flex items-center gap-2 text-xs text-[#6B5D8A] dark:text-[#ACA0C9]">
             <Truck className="w-4 h-4 text-[#5B3A9E]" />
             <span>
-              Worldwide express dispatch from LUXORA ateliers to {country.name}.
+              Worldwide express dispatch from SEFA Bazaar ateliers to {country.name}.
             </span>
           </div>
         </div>
       </div>
 
       {/* Reviews Section */}
-      <section className="mt-14 grid grid-cols-12 gap-8">
-        <div className="col-span-7 space-y-4">
+      <section className="mt-10 sm:mt-14 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
+        <div className="lg:col-span-7 space-y-4">
           <h2 className="font-display text-2xl font-medium text-[#1F1733] dark:text-white">
             Customer Reviews ({reviews.length})
           </h2>
@@ -605,7 +605,7 @@ export function ProductDetailView({
           )}
         </div>
 
-        <div className="col-span-5">
+        <div className="lg:col-span-5">
           <form
             onSubmit={handleReviewSubmit}
             className="p-5 rounded-xl bg-[#FAF8FE] dark:bg-[#19132E] border border-[#ECE8F4] dark:border-[#2C224A] space-y-3.5"
@@ -618,7 +618,7 @@ export function ProductDetailView({
                 value={revName}
                 onChange={(e) => setRevName(e.target.value)}
                 placeholder="Your name"
-                className="w-full h-10 px-3 rounded-lg bg-white dark:bg-[#221A3D] border border-[#E2DAEF] dark:border-[#342958] text-xs text-[#1F1733] dark:text-white focus:outline-none focus:border-[#5B3A9E]"
+                className="w-full h-10 px-3 rounded-lg bg-white dark:bg-[#221A3D] border border-[#E2DAEF] dark:border-[#342958] text-base sm:text-xs text-[#1F1733] dark:text-white focus:outline-none focus:border-[#5B3A9E]"
               />
             )}
             <div className="flex items-center gap-2">
@@ -644,7 +644,7 @@ export function ProductDetailView({
               value={revTitle}
               onChange={(e) => setRevTitle(e.target.value)}
               placeholder="Review headline"
-              className="w-full h-10 px-3 rounded-lg bg-white dark:bg-[#221A3D] border border-[#E2DAEF] dark:border-[#342958] text-xs text-[#1F1733] dark:text-white focus:outline-none focus:border-[#5B3A9E]"
+              className="w-full h-10 px-3 rounded-lg bg-white dark:bg-[#221A3D] border border-[#E2DAEF] dark:border-[#342958] text-base sm:text-xs text-[#1F1733] dark:text-white focus:outline-none focus:border-[#5B3A9E]"
             />
             <textarea
               required
@@ -653,7 +653,7 @@ export function ProductDetailView({
               value={revComment}
               onChange={(e) => setRevComment(e.target.value)}
               placeholder="Share what you liked about quality, fit, or delivery..."
-              className="w-full p-3 rounded-lg bg-white dark:bg-[#221A3D] border border-[#E2DAEF] dark:border-[#342958] text-xs text-[#1F1733] dark:text-white focus:outline-none focus:border-[#5B3A9E] resize-none"
+              className="w-full p-3 rounded-lg bg-white dark:bg-[#221A3D] border border-[#E2DAEF] dark:border-[#342958] text-base sm:text-xs text-[#1F1733] dark:text-white focus:outline-none focus:border-[#5B3A9E] resize-none"
             />
             <button
               type="submit"
@@ -677,7 +677,7 @@ export function ProductDetailView({
           <h2 className="font-display text-2xl font-medium text-[#1F1733] dark:text-white mb-5">
             {product.category_slug === 'mobiles' ? 'Similar Mobiles' : 'Related Products'}
           </h2>
-          <div className="grid grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
             {related.map((item) => (
               <ProductCard
                 key={item.id}
@@ -700,7 +700,7 @@ export function ProductDetailView({
           <h2 className="font-display text-2xl font-medium text-[#1F1733] dark:text-white mb-4">
             More Offers
           </h2>
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {offers.map((c) => (
               <div
                 key={c.code}
@@ -718,6 +718,32 @@ export function ProductDetailView({
           </div>
         </section>
       )}
+
+      {/* Sticky Mobile Bottom Buy Bar (sits cleanly above MobileBottomNav) */}
+      <div className="lg:hidden fixed bottom-[56px] left-0 right-0 z-20 bg-white/95 dark:bg-[#151028]/95 backdrop-blur-md border-t border-[#ECE8F4] dark:border-[#2B2148] px-3 py-2 flex items-center gap-2 shadow-[0_-4px_16px_rgba(40,27,84,0.08)]">
+        <div className="min-w-0 pr-1">
+          <p className="text-[10px] text-[#7A6A9B] dark:text-[#A998CF] leading-none">Total</p>
+          <p className="text-sm font-bold text-[#1F1733] dark:text-white tabular-nums whitespace-nowrap mt-0.5">
+            {formatLocalPrice(product.price * qty, country, product.country_rules?.[country.code.toUpperCase()]?.local_price ? product.country_rules[country.code.toUpperCase()].local_price! * qty : undefined)}
+          </p>
+        </div>
+        <button
+          disabled={product.stock === 0}
+          onClick={() => onAddToCart(product, selectedColor, selectedSize, qty)}
+          className="flex-1 h-10 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#5B3A9E] hover:bg-[#492C85] disabled:opacity-45 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+        >
+          <ShoppingBag className="w-3.5 h-3.5" />
+          Add to Cart
+        </button>
+        <button
+          disabled={product.stock === 0}
+          onClick={() => onBuyNow(product, selectedColor, selectedSize, qty)}
+          className="flex-1 h-10 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#281B54] dark:bg-[#ECE6FA] text-white dark:text-[#281B54] disabled:opacity-45 text-xs font-semibold cursor-pointer whitespace-nowrap"
+        >
+          <Zap className="w-3.5 h-3.5" />
+          Buy Now
+        </button>
+      </div>
     </div>
   );
 }

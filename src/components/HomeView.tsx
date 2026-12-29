@@ -379,14 +379,14 @@ export function HomeView({
     collectionKey: string,
     icon?: React.ReactNode
   ) => (
-    <section className="px-6 mt-8">
-      <div className="flex items-end justify-between gap-3 mb-4">
+    <section className="px-3 sm:px-4 lg:px-6 mt-7 sm:mt-9">
+      <div className="flex items-end justify-between gap-3 mb-3 sm:mb-4">
         <div>
-          <p className="inline-flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.18em] text-[#7A6A9B] dark:text-[#A998CF] font-semibold">
+          <p className="inline-flex items-center gap-1.5 text-[10px] sm:text-[10.5px] uppercase tracking-[0.18em] text-[#7A6A9B] dark:text-[#A998CF] font-semibold">
             {icon}
             {kicker}
           </p>
-          <h2 className="font-display text-[26px] font-medium text-[#1F1733] dark:text-white mt-0.5">
+          <h2 className="font-display text-xl sm:text-2xl lg:text-[26px] font-medium text-[#1F1733] dark:text-white mt-0.5">
             {title}
           </h2>
         </div>
@@ -398,7 +398,7 @@ export function HomeView({
         </button>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
         {loading
           ? Array.from({ length: 4 }).map((_, i) => <ProductCardSkeleton key={i} />)
           : items.map((product) => (
@@ -449,9 +449,9 @@ export function HomeView({
   return (
     <div className="animate-page-in">
       {/* 1. Compact Icon Category Bar (Flipkart-inspired structure, LUXORA purple palette) */}
-      <section className="px-6 pt-3" aria-label="Shop by category">
-        <div className="bg-white dark:bg-[#19132E] rounded-xl border border-[#ECE8F4] dark:border-[#2C224A] px-3 py-2.5 shadow-xs">
-          <div className="flex items-stretch justify-between gap-2 overflow-x-auto no-scrollbar">
+      <section className="px-3 sm:px-4 lg:px-6 pt-3" aria-label="Shop by category">
+        <div className="bg-white dark:bg-[#19132E] rounded-xl border border-[#ECE8F4] dark:border-[#2C224A] px-2 sm:px-3 py-2 sm:py-2.5 shadow-xs">
+          <div className="flex items-stretch justify-between gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
             {primaryCategoryTiles.map((tile) => {
               const Icon = tile.icon;
               return (
@@ -459,10 +459,10 @@ export function HomeView({
                   key={tile.key}
                   type="button"
                   onClick={tile.onClick}
-                  className="group flex flex-col items-center justify-center gap-1.5 min-w-[78px] flex-1 py-1.5 px-2 rounded-lg hover:bg-[#F5F1FC] dark:hover:bg-white/5 transition-colors cursor-pointer"
+                  className="group flex flex-col items-center justify-center gap-1 sm:gap-1.5 min-w-[66px] sm:min-w-[78px] flex-1 py-1 px-1.5 sm:py-1.5 sm:px-2 rounded-lg hover:bg-[#F5F1FC] dark:hover:bg-white/5 transition-colors cursor-pointer"
                 >
                   <span
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform duration-200 group-hover:scale-105 ${
+                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-transform duration-200 group-hover:scale-105 ${
                       tile.active
                         ? 'bg-[#281B54] text-white dark:bg-[#5B3A9E]'
                         : 'bg-[#F5F1FC] text-[#5B3A9E] dark:bg-[#251C42] dark:text-[#CBB8FA]'
@@ -519,12 +519,12 @@ export function HomeView({
 
       {/* 3. Still Looking / Top Deals Horizontal Showcase (Flipkart-inspired strip in LUXORA colours) */}
       {topDeals.length > 0 && (
-        <section className="px-6 mt-5" aria-label="Top deals for you">
-          <div className="rounded-2xl bg-[#281B54] dark:bg-[#1A1333] p-4 shadow-sm border border-[#3E2D73]/50">
-            <div className="flex items-center justify-between mb-3 px-1">
+        <section className="px-3 sm:px-4 lg:px-6 mt-4 sm:mt-5" aria-label="Top deals for you">
+          <div className="rounded-2xl bg-[#281B54] dark:bg-[#1A1333] p-3 sm:p-4 shadow-sm border border-[#3E2D73]/50">
+            <div className="flex items-center justify-between mb-2.5 sm:mb-3 px-0.5 sm:px-1">
               <div className="flex items-center gap-2">
                 <Tag className="w-4 h-4 text-[#D9C7FF]" />
-                <h2 className="text-[15px] font-semibold text-white tracking-wide">
+                <h2 className="text-[14px] sm:text-[15px] font-semibold text-white tracking-wide">
                   Top Deals picked for you
                 </h2>
               </div>
@@ -533,16 +533,16 @@ export function HomeView({
                 onClick={() => onSelectCollection('sale')}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#DFD1FA] hover:text-white cursor-pointer whitespace-nowrap"
               >
-                See all offers <ArrowRight className="w-3.5 h-3.5" />
+                See all <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
-            <div className="grid grid-cols-6 gap-3">
+            <div className="flex overflow-x-auto no-scrollbar lg:grid lg:grid-cols-6 gap-2.5 sm:gap-3 pb-0.5">
               {topDeals.map((deal) => (
                 <button
                   key={deal.id}
                   type="button"
                   onClick={() => onOpenProduct(deal.slug)}
-                  className="group rounded-xl bg-white dark:bg-[#231B40] p-2 text-left hover:-translate-y-0.5 transition-transform cursor-pointer border border-transparent hover:border-[#CBB8FA]"
+                  className="group min-w-[132px] sm:min-w-[148px] lg:min-w-0 shrink-0 lg:shrink rounded-xl bg-white dark:bg-[#231B40] p-2 text-left hover:-translate-y-0.5 transition-transform cursor-pointer border border-transparent hover:border-[#CBB8FA]"
                 >
                   <div className="relative aspect-square w-full rounded-lg overflow-hidden bg-[#F7F5FC] dark:bg-[#1A142F]">
                     {deal.image_url && (
@@ -571,7 +571,7 @@ export function HomeView({
       )}
 
       {/* 4. Pakistani / Indian / Western Signature Fashion Triptych */}
-      <section className="px-6 mt-6 grid grid-cols-3 gap-4">
+      <section className="px-3 sm:px-4 lg:px-6 mt-5 sm:mt-6 grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
         <button
           onClick={() => onSelectCategory('pakistani-fashion')}
           className="group relative rounded-2xl overflow-hidden h-[215px] text-left cursor-pointer shadow-sm"
@@ -677,12 +677,12 @@ export function HomeView({
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {newDepartmentSpotlights.map((dept) => (
             <button
               key={dept.title}
               onClick={() => onSelectCategory(dept.slug)}
-              className="group relative rounded-2xl overflow-hidden h-[230px] text-left cursor-pointer border border-[#ECE8F4] dark:border-[#2C224A] shadow-sm"
+              className="group relative rounded-2xl overflow-hidden h-[195px] sm:h-[230px] text-left cursor-pointer border border-[#ECE8F4] dark:border-[#2C224A] shadow-sm"
             >
               <img
                 src={dept.image}
@@ -709,14 +709,14 @@ export function HomeView({
       </section>
 
       {/* 5. Dedicated Fashion Collections & Exclusive Fashion Offers */}
-      <section className="px-6 mt-10">
-        <div className="flex items-end justify-between gap-3 mb-4">
+      <section className="px-3 sm:px-4 lg:px-6 mt-9 sm:mt-10">
+        <div className="flex items-end justify-between gap-3 mb-3 sm:mb-4">
           <div>
-            <p className="inline-flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.18em] text-[#7A6A9B] dark:text-[#A998CF] font-semibold">
+            <p className="inline-flex items-center gap-1.5 text-[10px] sm:text-[10.5px] uppercase tracking-[0.18em] text-[#7A6A9B] dark:text-[#A998CF] font-semibold">
               <Tag className="w-3.5 h-3.5 text-[#6D45BA]" />
               Exclusive Apparel Deals
             </p>
-            <h2 className="font-display text-[26px] font-medium text-[#1F1733] dark:text-white mt-0.5">
+            <h2 className="font-display text-xl sm:text-2xl lg:text-[26px] font-medium text-[#1F1733] dark:text-white mt-0.5">
               Fashion Collections &amp; Offers
             </h2>
           </div>
@@ -728,12 +728,12 @@ export function HomeView({
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {fashionCollections.map((col) => (
             <button
               key={col.title}
               onClick={() => onSelectCategory(col.slug)}
-              className="group relative rounded-2xl overflow-hidden h-[235px] text-left cursor-pointer border border-[#ECE8F4] dark:border-[#2C224A]"
+              className="group relative rounded-2xl overflow-hidden h-[195px] sm:h-[235px] text-left cursor-pointer border border-[#ECE8F4] dark:border-[#2C224A]"
             >
               <img
                 src={col.image}
@@ -759,7 +759,7 @@ export function HomeView({
         </div>
 
         {coupons.length > 0 && (
-          <div className="mt-4 grid grid-cols-4 gap-3">
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {coupons.slice(0, 4).map((c) => {
               const isCopied = copiedCode === c.code;
               return (
@@ -801,7 +801,7 @@ export function HomeView({
       </section>
 
       {/* 6. Dual Campaign Showcase */}
-      <section className="px-6 mt-10 grid grid-cols-2 gap-5">
+      <section className="px-3 sm:px-4 lg:px-6 mt-9 sm:mt-10 grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
         <button
           onClick={() => onSelectCollection('festive')}
           className="group relative rounded-2xl overflow-hidden h-[245px] text-left cursor-pointer shadow-sm"
@@ -954,7 +954,7 @@ export function HomeView({
               Loved by Shoppers
             </h2>
           </div>
-          <div className="grid grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
             {reviews.slice(0, 3).map((rev) => (
               <article
                 key={rev.id}

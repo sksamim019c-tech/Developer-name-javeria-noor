@@ -34,9 +34,9 @@ export function MobileBottomNav({
         <Home className="w-[18px] h-[18px]" strokeWidth={1.8} />
         <span>Home</span>
       </button>
-      <button onClick={() => onNavigate('shop')} className={itemCls(currentView === 'shop')}>
+      <button onClick={() => onNavigate('shop')} className={itemCls(currentView === 'shop' || currentView === 'mobiles')}>
         <LayoutGrid className="w-[18px] h-[18px]" strokeWidth={1.8} />
-        <span>Shop</span>
+        <span>Categories</span>
       </button>
       <button onClick={onOpenWishlist} className={itemCls(false)}>
         <Heart className="w-[18px] h-[18px]" strokeWidth={1.8} />
@@ -54,7 +54,7 @@ export function MobileBottomNav({
             {cartCount}
           </span>
         )}
-        <span>Bag</span>
+        <span>Cart</span>
       </button>
       <button onClick={onOpenAccount} className={itemCls(currentView === 'dashboard')}>
         <User className="w-[18px] h-[18px]" strokeWidth={1.8} />

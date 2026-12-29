@@ -72,7 +72,7 @@ export function Sidebar({
             onCloseMobile();
           }}
           className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-lg p-1"
-          aria-label="LUXORA Home"
+          aria-label="SEFA Bazaar Home"
         >
           <BrandMark tone="light" />
         </button>
@@ -197,9 +197,23 @@ export function Sidebar({
   );
 
   return (
-    <aside className="flex flex-col w-[224px] shrink-0 sticky top-0 h-screen z-30 shadow-xl shadow-[#180E38]/10">
-      {navContent}
-    </aside>
+    <>
+      <aside className="hidden lg:flex lg:flex-col lg:w-[232px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen z-30 shadow-xl shadow-[#180E38]/10">
+        {navContent}
+      </aside>
+
+      {mobileOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
+          <div
+            className="absolute inset-0 bg-[#120A28]/60 backdrop-blur-[2px]"
+            onClick={onCloseMobile}
+          />
+          <aside className="relative z-10 w-[272px] max-w-[84vw] h-full shadow-2xl animate-drawer-left">
+            {navContent}
+          </aside>
+        </div>
+      )}
+    </>
   );
 }
 

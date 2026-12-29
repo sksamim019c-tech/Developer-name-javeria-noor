@@ -109,7 +109,7 @@ export function CatalogView({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-4 sm:mb-5">
         <div>
           <p className="text-[11px] uppercase tracking-[0.18em] text-[#7A6A9B] dark:text-[#A998CF] font-semibold">
-            LUXORA Catalog
+            SEFA Bazaar Catalog
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-medium text-[#1F1733] dark:text-white mt-0.5">
             {heading}
@@ -239,7 +239,7 @@ export function CatalogView({
                 value={minPrice}
                 onChange={(e) => onMinPriceChange(e.target.value)}
                 placeholder="Min"
-                className="w-20 h-8 px-2 rounded-lg bg-[#F8F6FC] dark:bg-[#221A3D] border border-[#E6E0F2] dark:border-[#342958] text-xs tabular-nums text-[#1F1733] dark:text-white focus:outline-none focus:border-[#5B3A9E]"
+                className="w-20 h-8 px-2 rounded-lg bg-[#F8F6FC] dark:bg-[#221A3D] border border-[#E6E0F2] dark:border-[#342958] text-base sm:text-xs tabular-nums text-[#1F1733] dark:text-white focus:outline-none focus:border-[#5B3A9E]"
               />
               <span className="text-xs text-[#8E84A6]">to</span>
               <input
@@ -248,7 +248,7 @@ export function CatalogView({
                 value={maxPrice}
                 onChange={(e) => onMaxPriceChange(e.target.value)}
                 placeholder="Max"
-                className="w-20 h-8 px-2 rounded-lg bg-[#F8F6FC] dark:bg-[#221A3D] border border-[#E6E0F2] dark:border-[#342958] text-xs tabular-nums text-[#1F1733] dark:text-white focus:outline-none focus:border-[#5B3A9E]"
+                className="w-20 h-8 px-2 rounded-lg bg-[#F8F6FC] dark:bg-[#221A3D] border border-[#E6E0F2] dark:border-[#342958] text-base sm:text-xs tabular-nums text-[#1F1733] dark:text-white focus:outline-none focus:border-[#5B3A9E]"
               />
             </div>
 
@@ -295,7 +295,7 @@ export function CatalogView({
 
       {/* Product Grid / List — 2 cards per row on mobile */}
       {loading ? (
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
           {Array.from({ length: 8 }).map((_, i) => (
             <ProductCardSkeleton key={i} />
           ))}
@@ -317,7 +317,7 @@ export function CatalogView({
         </div>
       ) : viewMode === 'grid' ? (
         <>
-          <div className="grid grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
             {displayedProducts.map((product) => (
               <ProductCard
                 key={product.id}

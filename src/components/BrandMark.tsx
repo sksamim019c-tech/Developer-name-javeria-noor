@@ -57,9 +57,9 @@ export function BrandMark({ tone = 'light', compact = false }: BrandMarkProps) {
         <circle cx="32" cy="53" r="1.8" fill="currentColor" />
       </svg>
       <span
-        className={`font-display tracking-[0.22em] font-semibold ${compact ? 'text-base mt-0.5' : 'text-[22px] mt-1.5'} leading-none ${fg}`}
+        className={`font-display font-semibold whitespace-nowrap ${compact ? 'text-[15px] tracking-[0.1em] mt-0.5' : 'text-[19px] tracking-[0.12em] mt-1.5'} leading-none ${fg}`}
       >
-        LUXORA
+        SEFA Bazaar
       </span>
       {!compact && (
         <span className={`text-[10px] tracking-[0.34em] uppercase mt-1.5 font-medium ${sub}`}>
