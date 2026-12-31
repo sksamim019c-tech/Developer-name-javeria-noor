@@ -31,6 +31,7 @@ import {
 } from '../firebase';
 import { CountrySelector } from './CountrySelector';
 import { LocationButton, type ReverseGeocodedAddress } from './LocationButton';
+import { OrderTrackingIllustration } from './OrderTrackingIllustration';
 import { ProductCard } from './ProductCard';
 import type {
   Address,
@@ -698,6 +699,10 @@ export function CustomerDashboard({
                     </strong>{' '}
                     · Expected delivery {trackedOrder.estimated_delivery}
                   </p>
+                  <OrderTrackingIllustration
+                    stageIndex={getStageIndex(trackedOrder.status)}
+                    totalStages={ORDER_STAGES.length}
+                  />
                   <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 pt-2">
                     {ORDER_STAGES.map((stage, idx) => {
                       const currentIdx = getStageIndex(trackedOrder.status);

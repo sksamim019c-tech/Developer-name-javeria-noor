@@ -295,7 +295,7 @@ export function Header({
             className="relative p-2 rounded-full text-[#403657] dark:text-[#D9D0EF] hover:bg-[#F4F1FA] dark:hover:bg-white/10 transition-colors cursor-pointer"
             aria-label="Shopping Cart"
           >
-            <ShoppingBag className={`w-[19px] h-[19px] ${cartBump ? 'animate-bump' : ''}`} strokeWidth={1.8} />
+            <ShoppingBag className={`w-[19px] h-[19px] ${cartBump ? 'animate-bag-swing' : ''}`} strokeWidth={1.8} />
             {cartCount > 0 && (
               <span
                 className={`absolute top-0.5 right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#281B54] dark:bg-[#9D7EE8] text-white text-[9.5px] font-semibold flex items-center justify-center tabular-nums ${

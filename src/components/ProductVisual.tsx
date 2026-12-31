@@ -37,8 +37,8 @@ export function ProductVisual({
           decoding="async"
           onError={() => setImgFailed(true)}
           style={{ objectPosition: imagePosition }}
-          className={`w-full h-full ${visualKind === 'phone' ? 'object-contain p-2' : 'object-cover'} transition-transform duration-500 ease-out ${
-            subtleZoom ? 'group-hover:scale-105' : ''
+          className={`absolute inset-0 w-full h-full ${visualKind === 'phone' ? 'object-contain p-2' : 'object-cover'} transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+            subtleZoom ? 'group-hover:scale-[1.06] group-active:scale-[0.99]' : ''
           }`}
         />
       </div>

@@ -104,7 +104,7 @@ export function CatalogView({
   const hasMore = visibleCount < products.length;
 
   return (
-    <section className="px-3 sm:px-4 lg:px-7 py-5 sm:py-6 animate-page-in">
+    <section className="px-3 sm:px-4 lg:px-7 py-5 sm:py-6 pb-20 lg:pb-6 animate-page-in">
       {/* Header row */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-4 sm:mb-5">
         <div>
@@ -318,11 +318,12 @@ export function CatalogView({
       ) : viewMode === 'grid' ? (
         <>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
-            {displayedProducts.map((product) => (
+            {displayedProducts.map((product, idx) => (
               <ProductCard
                 key={product.id}
                 product={product}
                 country={country}
+                animationIndex={idx}
                 wishlisted={wishlistIds.has(product.id)}
                 onOpenProduct={onOpenProduct}
                 onAddToCart={onAddToCart}

@@ -46,6 +46,10 @@ body {
   animation: fadeSlideUp 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.animate-card-in {
+  animation: fadeSlideUp 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* Slide-in cart drawer */
 @keyframes slideInRight {
   from {
@@ -111,26 +115,234 @@ body {
   animation-play-state: paused;
 }
 
+/* Luxury shimmer loading skeleton (compositor-only pseudo sweep) */
+@keyframes shimmerSweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.shimmer-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: #EFEAF7;
+}
+
+.dark .shimmer-skeleton {
+  background-color: #261D42;
+}
+
+.shimmer-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.58) 50%,
+    transparent 100%
+  );
+  animation: shimmerSweep 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.dark .shimmer-skeleton::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(203, 184, 250, 0.16) 50%,
+    transparent 100%
+  );
+}
+
+/* Animated discount badge sheen */
+@keyframes discountSheen {
+  0%, 58% { transform: translateX(-140%) skewX(-18deg); }
+  100% { transform: translateX(240%) skewX(-18deg); }
+}
+
+.badge-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.badge-sheen::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 248, 220, 0.55) 50%,
+    transparent 100%
+  );
+  animation: discountSheen 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Wishlist heart pop burst */
+@keyframes heartPop {
+  0% { transform: scale(1); }
+  32% { transform: scale(1.36); }
+  62% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+.animate-heart-pop {
+  animation: heartPop 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Animated shopping bag swing on add-to-cart */
+@keyframes bagSwing {
+  0% { transform: rotate(0deg) scale(1); }
+  20% { transform: rotate(-14deg) scale(1.16); }
+  45% { transform: rotate(11deg) scale(1.12); }
+  70% { transform: rotate(-6deg) scale(1.04); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+.animate-bag-swing {
+  animation: bagSwing 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Festive New Year 2027 floating & sparkle animations */
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0) rotate(-1deg); }
+  50% { transform: translateY(-7px) rotate(1.5deg); }
+}
+
+@keyframes floatGentle {
+  0%, 100% { transform: translateY(0) rotate(1deg); }
+  50% { transform: translateY(-5px) rotate(-1.5deg); }
+}
+
+.animate-float-slow {
+  animation: floatSlow 4.8s ease-in-out infinite;
+}
+
+.animate-float-gentle {
+  animation: floatGentle 5.6s ease-in-out infinite;
+}
+
+@keyframes sparkleTwinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.65); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+
+.animate-sparkle {
+  animation: sparkleTwinkle 2.8s ease-in-out infinite;
+}
+
+@keyframes goldTextShimmer {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.18); }
+}
+
+.animate-gold-glow {
+  animation: goldTextShimmer 3.4s ease-in-out infinite;
+}
+
+@keyframes offerReveal {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-offer-reveal {
+  animation: offerReveal 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes slideProgress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.animate-slide-progress {
+  transform-origin: left center;
+  animation: slideProgress 5.5s linear forwards;
+}
+
+/* Animated delivery truck & route line for Order Tracking */
+@keyframes truckBounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+
+.animate-truck-bob {
+  animation: truckBounce 1.1s ease-in-out infinite;
+}
+
+@keyframes routeDash {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+.animate-route-dash {
+  animation: routeDash 1.2s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-page-in,
+  .animate-card-in,
   .animate-drawer-right,
   .animate-drawer-left,
   .animate-toast,
   .animate-bump,
-  .animate-marquee {
+  .animate-marquee,
+  .shimmer-skeleton::after,
+  .badge-sheen::after,
+  .animate-heart-pop,
+  .animate-bag-swing,
+  .animate-float-slow,
+  .animate-float-gentle,
+  .animate-sparkle,
+  .animate-gold-glow,
+  .animate-offer-reveal,
+  .animate-slide-progress,
+  .animate-truck-bob,
+  .animate-route-dash {
     animation: none !important;
   }
 }
 
 /* Admin-controlled motion modes */
 [data-motion="off"] .animate-page-in,
+[data-motion="off"] .animate-card-in,
 [data-motion="off"] .animate-drawer-right,
 [data-motion="off"] .animate-drawer-left,
 [data-motion="off"] .animate-toast,
 [data-motion="off"] .animate-bump,
 [data-motion="off"] .animate-marquee,
+[data-motion="off"] .shimmer-skeleton::after,
+[data-motion="off"] .badge-sheen::after,
+[data-motion="off"] .animate-heart-pop,
+[data-motion="off"] .animate-bag-swing,
+[data-motion="off"] .animate-float-slow,
+[data-motion="off"] .animate-float-gentle,
+[data-motion="off"] .animate-sparkle,
+[data-motion="off"] .animate-gold-glow,
+[data-motion="off"] .animate-offer-reveal,
+[data-motion="off"] .animate-slide-progress,
+[data-motion="off"] .animate-truck-bob,
+[data-motion="off"] .animate-route-dash,
 [data-motion="reduced"] .animate-page-in,
-[data-motion="reduced"] .animate-marquee {
+[data-motion="reduced"] .animate-card-in,
+[data-motion="reduced"] .animate-marquee,
+[data-motion="reduced"] .badge-sheen::after,
+[data-motion="reduced"] .animate-float-slow,
+[data-motion="reduced"] .animate-float-gentle,
+[data-motion="reduced"] .animate-sparkle,
+[data-motion="reduced"] .animate-gold-glow,
+[data-motion="reduced"] .animate-offer-reveal,
+[data-motion="reduced"] .animate-truck-bob,
+[data-motion="reduced"] .animate-route-dash {
   animation: none !important;
 }
 
@@ -146,6 +358,11 @@ body {
 
 [data-motion="subtle"] .animate-page-in {
   animation-duration: 180ms !important;
+}
+
+[data-motion="subtle"] .animate-float-slow,
+[data-motion="subtle"] .animate-float-gentle {
+  animation-duration: 8s !important;
 }
 
 /* Subtle custom scrollbar */

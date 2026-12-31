@@ -1165,6 +1165,7 @@ export default function App() {
       <MobileBottomNav
         currentView={view}
         cartCount={cartCount}
+        cartBump={cartBump}
         wishlistCount={wishlistIds.size}
         onNavigate={(v) => {
           if (v === 'shop') handleClearFilters();

@@ -22,8 +22,10 @@ import {
   Footprints,
   Watch,
   Gamepad2,
+  Heart,
 } from 'lucide-react';
 import { HeroCarousel } from './HeroCarousel';
+import { NewYear2027Banner } from './NewYear2027Banner';
 import { ProductCard, ProductCardSkeleton } from './ProductCard';
 import { COUNTRIES, formatLocalPrice, type CountryOption } from '../data/countries';
 import type { Banner, Category, Coupon, Product, Review } from '../types';
@@ -218,6 +220,7 @@ export function HomeView({
   onQuickView,
 }: HomeViewProps) {
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [burstDealId, setBurstDealId] = useState<number | null>(null);
 
   const handleCopyCoupon = (code: string) => {
     try {
@@ -227,6 +230,12 @@ export function HomeView({
     }
     setCopiedCode(code);
     setTimeout(() => setCopiedCode((curr) => (curr === code ? null : curr)), 2000);
+  };
+
+  const handleDealHeart = (id: number) => {
+    onToggleWishlist(id);
+    setBurstDealId(id);
+    setTimeout(() => setBurstDealId((curr) => (curr === id ? null : curr)), 450);
   };
 
   // Put Mobiles right inside the main category row alongside Fashion & Electronics
@@ -401,11 +410,12 @@ export function HomeView({
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
         {loading
           ? Array.from({ length: 4 }).map((_, i) => <ProductCardSkeleton key={i} />)
-          : items.map((product) => (
+          : items.map((product, idx) => (
               <ProductCard
                 key={product.id}
                 product={product}
                 country={country}
+                animationIndex={idx}
                 wishlisted={wishlistIds.has(product.id)}
                 onOpenProduct={onOpenProduct}
                 onAddToCart={onAddToCart}
@@ -446,6 +456,10 @@ export function HomeView({
     .sort((a, b) => b.discount_percent - a.discount_percent || b.review_count - a.review_count)
     .slice(0, 6);
 
+  const topDiscountPercent = topDeals.length > 0 ? topDeals[0].discount_percent : 0;
+  const featuredCoupon =
+    coupons.find((c) => c.code.toUpperCase() === 'LUXORA20') || coupons[0] || null;
+
   return (
     <div className="animate-page-in">
       {/* 1. Compact Icon Category Bar (Flipkart-inspired structure, LUXORA purple palette) */}
@@ -459,7 +473,7 @@ export function HomeView({
                   key={tile.key}
                   type="button"
                   onClick={tile.onClick}
-                  className="group flex flex-col items-center justify-center gap-1 sm:gap-1.5 min-w-[66px] sm:min-w-[78px] flex-1 py-1 px-1.5 sm:py-1.5 sm:px-2 rounded-lg hover:bg-[#F5F1FC] dark:hover:bg-white/5 transition-colors cursor-pointer"
+                  className="group flex flex-col items-center justify-center gap-1 sm:gap-1.5 min-w-[66px] sm:min-w-[78px] shrink-0 md:shrink md:flex-1 py-1 px-1.5 sm:py-1.5 sm:px-2 rounded-lg hover:bg-[#F5F1FC] dark:hover:bg-white/5 transition-colors cursor-pointer"
                 >
                   <span
                     className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-transform duration-200 group-hover:scale-105 ${
@@ -517,54 +531,136 @@ export function HomeView({
         onExploreAll={onOpenShop}
       />
 
-      {/* 3. Still Looking / Top Deals Horizontal Showcase (Flipkart-inspired strip in LUXORA colours) */}
-      {topDeals.length > 0 && (
+      {/* 2b. Premium Animated New Year 2027 Offer Slider */}
+      <NewYear2027Banner
+        topDiscountPercent={topDiscountPercent}
+        featuredCoupon={featuredCoupon}
+        saleEndIso={null}
+        onShopSale={() => onSelectCollection('sale')}
+        onSelectCategory={onSelectCategory}
+        onExploreAll={onOpenShop}
+      />
+
+      {/* 3. Still Looking / Top Deals Showcase (2-col mobile, 3-col tablet, 6-col desktop & Chrome Desktop Site mode) */}
+      {(loading || topDeals.length > 0) && (
         <section className="px-3 sm:px-4 lg:px-6 mt-4 sm:mt-5" aria-label="Top deals for you">
           <div className="rounded-2xl bg-[#281B54] dark:bg-[#1A1333] p-3 sm:p-4 shadow-sm border border-[#3E2D73]/50">
-            <div className="flex items-center justify-between mb-2.5 sm:mb-3 px-0.5 sm:px-1">
-              <div className="flex items-center gap-2">
-                <Tag className="w-4 h-4 text-[#D9C7FF]" />
-                <h2 className="text-[14px] sm:text-[15px] font-semibold text-white tracking-wide">
+            <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3 px-0.5 sm:px-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <Tag className="w-4 h-4 text-[#D9C7FF] shrink-0" />
+                <h2 className="text-[14px] sm:text-[15px] font-semibold text-white tracking-wide truncate">
                   Top Deals picked for you
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => onSelectCollection('sale')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#DFD1FA] hover:text-white cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#DFD1FA] hover:text-white cursor-pointer whitespace-nowrap shrink-0"
               >
                 See all <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
-            <div className="flex overflow-x-auto no-scrollbar lg:grid lg:grid-cols-6 gap-2.5 sm:gap-3 pb-0.5">
-              {topDeals.map((deal) => (
-                <button
-                  key={deal.id}
-                  type="button"
-                  onClick={() => onOpenProduct(deal.slug)}
-                  className="group min-w-[132px] sm:min-w-[148px] lg:min-w-0 shrink-0 lg:shrink rounded-xl bg-white dark:bg-[#231B40] p-2 text-left hover:-translate-y-0.5 transition-transform cursor-pointer border border-transparent hover:border-[#CBB8FA]"
-                >
-                  <div className="relative aspect-square w-full rounded-lg overflow-hidden bg-[#F7F5FC] dark:bg-[#1A142F]">
-                    {deal.image_url && (
-                      <img
-                        src={deal.image_url}
-                        alt={deal.name}
-                        loading="lazy"
-                        className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
-                      />
-                    )}
-                    <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#B84A73] text-white text-[9.5px] font-bold tabular-nums">
-                      -{deal.discount_percent}%
-                    </span>
-                  </div>
-                  <p className="mt-2 text-[10.5px] text-[#6E6189] dark:text-[#AEA0D0] truncate">
-                    {deal.category_name}
-                  </p>
-                  <p className="text-xs font-bold text-[#1F1733] dark:text-white tabular-nums mt-0.5">
-                    {formatLocalPrice(deal.price, country)}
-                  </p>
-                </button>
-              ))}
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 sm:gap-3">
+              {loading
+                ? Array.from({ length: 6 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl bg-white/95 dark:bg-[#231B40] p-2 flex flex-col gap-2"
+                    >
+                      <div className="w-full aspect-square rounded-lg shimmer-skeleton" />
+                      <div className="h-2.5 w-2/3 rounded shimmer-skeleton" />
+                      <div className="h-3.5 w-1/2 rounded shimmer-skeleton" />
+                    </div>
+                  ))
+                : topDeals.map((deal, idx) => {
+                    const wished = wishlistIds.has(deal.id);
+                    const isBursting = burstDealId === deal.id;
+                    const dealPrice = formatLocalPrice(deal.price, country);
+                    const dealOrig = formatLocalPrice(deal.original_price, country);
+                    return (
+                      <article
+                        key={deal.id}
+                        style={{ animationDelay: `${Math.min(idx, 5) * 40}ms` }}
+                        className="group animate-card-in flex flex-col w-full min-w-0 h-full overflow-hidden rounded-xl bg-white dark:bg-[#231B40] p-2 text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md border border-transparent hover:border-[#CBB8FA]"
+                      >
+                        <div
+                          onClick={() => onOpenProduct(deal.slug)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              onOpenProduct(deal.slug);
+                            }
+                          }}
+                          className="relative w-full aspect-square rounded-lg overflow-hidden bg-[#F7F5FC] dark:bg-[#1A142F] shrink-0 cursor-pointer"
+                        >
+                          {deal.image_url && (
+                            <img
+                              src={deal.image_url}
+                              alt={deal.name}
+                              loading="lazy"
+                              decoding="async"
+                              className={`absolute inset-0 w-full h-full ${
+                                deal.visual_kind === 'phone'
+                                  ? 'object-contain p-1.5'
+                                  : 'object-cover object-top'
+                              } group-hover:scale-105 group-active:scale-[0.99] transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]`}
+                            />
+                          )}
+                          <span className="badge-sheen absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-[#B84A73] text-white text-[9.5px] font-bold tabular-nums leading-none shadow-sm">
+                            -{deal.discount_percent}%
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDealHeart(deal.id);
+                            }}
+                            aria-label={wished ? 'Remove from wishlist' : 'Add to wishlist'}
+                            className={`absolute top-1.5 right-1.5 z-10 w-6 h-6 rounded-full flex items-center justify-center backdrop-blur-sm transition-transform cursor-pointer ${
+                              isBursting ? 'animate-heart-pop' : 'active:scale-90'
+                            } ${
+                              wished
+                                ? 'bg-white text-[#B84A73] shadow-sm'
+                                : 'bg-white/85 dark:bg-[#1A142F]/80 text-[#5C5374] dark:text-[#D1C7E8] hover:text-[#B84A73]'
+                            }`}
+                          >
+                            <Heart className="w-3 h-3" fill={wished ? 'currentColor' : 'none'} strokeWidth={2} />
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onOpenProduct(deal.slug)}
+                          className="mt-2 flex-1 flex flex-col items-start text-left min-w-0 w-full cursor-pointer"
+                        >
+                          <span className="text-[10px] uppercase tracking-[0.06em] text-[#6E6189] dark:text-[#AEA0D0] truncate w-full">
+                            {deal.category_name}
+                          </span>
+                          <span className="text-[11.5px] sm:text-xs font-semibold text-[#1F1733] dark:text-white line-clamp-1 w-full mt-0.5 group-hover:text-[#5B3A9E] dark:group-hover:text-[#CBB8FA]">
+                            {deal.name}
+                          </span>
+                          <div className="mt-auto pt-1 flex items-center justify-between gap-1 w-full tabular-nums">
+                            <div className="flex items-baseline gap-1 min-w-0">
+                              <span className="text-xs font-bold text-[#1F1733] dark:text-white whitespace-nowrap">
+                                {dealPrice}
+                              </span>
+                              {deal.original_price > deal.price && (
+                                <span className="text-[9.5px] text-[#9288AA] line-through truncate sm:hidden xl:inline">
+                                  {dealOrig}
+                                </span>
+                              )}
+                            </div>
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#2E224A] dark:text-[#E2DAF5] shrink-0">
+                              <Star className="w-2.5 h-2.5 text-[#E0A12C] fill-[#E0A12C]" />
+                              {deal.rating.toFixed(1)}
+                            </span>
+                          </div>
+                        </button>
+                      </article>
+                    );
+                  })}
             </div>
           </div>
         </section>
@@ -581,7 +677,7 @@ export function HomeView({
             alt="Pakistani Designer Suits"
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
+            className="absolute inset-0 w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#1B0F38]/90 via-[#1B0F38]/30 to-transparent" />
           <div className="absolute bottom-4 left-4 right-4 text-white">
@@ -606,7 +702,7 @@ export function HomeView({
             alt="Indian Anarkali & Chikankari Collection"
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
+            className="absolute inset-0 w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#36132E]/90 via-[#36132E]/30 to-transparent" />
           <div className="absolute bottom-4 left-4 right-4 text-white">
@@ -631,7 +727,7 @@ export function HomeView({
             alt="Western Fashion Shirts, Denim & Dresses"
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
+            className="absolute inset-0 w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#1A1336]/90 via-[#1A1336]/30 to-transparent" />
           <div className="absolute bottom-4 left-4 right-4 text-white">
@@ -689,7 +785,7 @@ export function HomeView({
                 alt={dept.title}
                 loading="lazy"
                 decoding="async"
-                className="w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
+                className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
               />
               <div className={`absolute inset-0 bg-gradient-to-t ${dept.accent}`} />
               <div className="absolute bottom-3.5 left-3.5 right-3.5 text-white">
@@ -740,7 +836,7 @@ export function HomeView({
                 alt={col.title}
                 loading="lazy"
                 decoding="async"
-                className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
+                className="absolute inset-0 w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
               />
               <div className={`absolute inset-0 bg-gradient-to-t ${col.accent}`} />
               <div className="absolute bottom-3.5 left-3.5 right-3.5 text-white">
@@ -811,7 +907,7 @@ export function HomeView({
             alt="Luxury Velvet Wedding & Festive Collection"
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
+            className="absolute inset-0 w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
           />
           <div
             className="absolute inset-0"
@@ -845,7 +941,7 @@ export function HomeView({
             alt="Wireless Headphones Collection"
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+            className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
           />
           <div
             className="absolute inset-0"
@@ -900,7 +996,7 @@ export function HomeView({
             alt="Men's Ethnic & Everyday Collection"
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
+            className="absolute inset-0 w-full h-full object-cover object-top transition-transform duration-700 group-hover:scale-105"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-[#1D123A]/92 via-[#2B1B54]/65 to-transparent" />
           <div className="relative z-10 h-full px-6 sm:px-10 flex flex-col justify-center max-w-md">

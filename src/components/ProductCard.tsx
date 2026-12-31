@@ -13,6 +13,7 @@ interface ProductCardProps {
   onAddToCart: (product: Product, color: string, size: string) => void;
   onToggleWishlist: (productId: number) => void;
   onQuickView?: (product: Product) => void;
+  animationIndex?: number;
 }
 
 export function ProductCard({
@@ -24,6 +25,7 @@ export function ProductCard({
   onAddToCart,
   onToggleWishlist,
   onQuickView,
+  animationIndex = 0,
 }: ProductCardProps) {
   const [selectedColor, setSelectedColor] = useState(product.colors[0]?.name ?? '');
   const [added, setAdded] = useState(false);
@@ -163,10 +165,15 @@ export function ProductCard({
     );
   }
 
+  const staggerDelay = `${Math.min(animationIndex, 7) * 35}ms`;
+
   return (
-    <article className="group flex flex-col bg-white dark:bg-[#1A142F] rounded-xl border border-[#ECE8F4] dark:border-[#2C224A] overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-[#281B54]/10 dark:hover:shadow-black/35 hover:border-[#D7CBEF] dark:hover:border-[#493877]">
+    <article
+      style={{ animationDelay: staggerDelay }}
+      className="group animate-card-in flex flex-col w-full min-w-0 h-full bg-white dark:bg-[#1A142F] rounded-xl border border-[#ECE8F4] dark:border-[#2C224A] overflow-hidden transition-all duration-300 sm:hover:-translate-y-1 hover:shadow-xl hover:shadow-[#281B54]/10 dark:hover:shadow-black/35 hover:border-[#D7CBEF] dark:hover:border-[#493877]"
+    >
       {/* Studio Image Area */}
-      <div className="relative aspect-[4/4.5] w-full overflow-hidden">
+      <div className="relative aspect-[4/4.5] w-full shrink-0 overflow-hidden">
         <button
           onClick={() => onOpenProduct(product.slug)}
           className="w-full h-full block cursor-pointer focus:outline-none"
@@ -191,8 +198,8 @@ export function ProductCard({
               {product.badge}
             </span>
           )}
-          {product.discount_percent >= 20 && !product.badge?.includes('%') && (
-            <span className="bg-[#B84A73]/95 text-white text-[10px] font-bold tracking-wide px-1.5 py-0.5 rounded tabular-nums">
+          {product.discount_percent > 0 && !product.badge?.includes('%') && (
+            <span className="badge-sheen bg-[#B84A73]/95 text-white text-[9.5px] sm:text-[10px] font-bold tracking-wide px-1.5 py-0.5 rounded tabular-nums shadow-sm">
               -{product.discount_percent}%
             </span>
           )}
@@ -204,7 +211,7 @@ export function ProductCard({
             onClick={handleHeartClick}
             aria-label={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
             className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center backdrop-blur-sm transition-all duration-200 cursor-pointer ${
-              heartBurst ? 'scale-125' : 'hover:scale-110'
+              heartBurst ? 'animate-heart-pop' : 'hover:scale-110 active:scale-95'
             } ${
               wishlisted
                 ? 'bg-white text-[#B84A73] shadow-sm'
@@ -238,7 +245,7 @@ export function ProductCard({
 
         <button
           onClick={() => onOpenProduct(product.slug)}
-          className="text-left text-[13px] sm:text-[14.5px] font-semibold text-[#1F1733] dark:text-white leading-snug mt-0.5 hover:text-[#5B3A9E] dark:hover:text-[#CBB8FA] transition-colors line-clamp-1 cursor-pointer"
+          className="text-left text-[12.5px] sm:text-[14.5px] font-semibold text-[#1F1733] dark:text-white leading-snug mt-0.5 hover:text-[#5B3A9E] dark:hover:text-[#CBB8FA] transition-colors line-clamp-2 sm:line-clamp-1 min-h-[2.45em] sm:min-h-0 cursor-pointer"
         >
           {product.name}
         </button>
@@ -299,19 +306,42 @@ export function ProductCard({
             onClick={handleBagClick}
             aria-label={`Add ${product.name} to bag`}
             title={product.stock === 0 ? 'Out of stock' : 'Add to bag'}
-            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full active:scale-90 disabled:opacity-40 text-white flex items-center justify-center shadow-sm transition-all cursor-pointer shrink-0 ${
+            className={`hidden sm:flex w-9 h-9 rounded-full active:scale-90 disabled:opacity-40 text-white items-center justify-center shadow-sm transition-all cursor-pointer shrink-0 ${
               added
-                ? 'bg-emerald-600 shadow-emerald-600/30 scale-105'
+                ? 'bg-emerald-600 shadow-emerald-600/30 animate-bag-swing'
                 : 'bg-[#5B3A9E] hover:bg-[#492C85] shadow-[#5B3A9E]/30'
             }`}
           >
             {added ? (
-              <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={2.5} />
+              <Check className="w-4 h-4" strokeWidth={2.5} />
             ) : (
-              <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={1.9} />
+              <ShoppingBag className="w-4 h-4" strokeWidth={1.9} />
             )}
           </button>
         </div>
+
+        {/* Clear compact full-width Add to Cart button on mobile only */}
+        <button
+          disabled={product.stock === 0}
+          onClick={handleBagClick}
+          className={`sm:hidden mt-2 w-full h-8 rounded-lg active:scale-[0.98] disabled:opacity-40 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer ${
+            added
+              ? 'bg-emerald-600 shadow-emerald-600/25 animate-bag-swing'
+              : 'bg-[#5B3A9E] hover:bg-[#492C85] shadow-[#5B3A9E]/25'
+          }`}
+        >
+          {added ? (
+            <>
+              <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+              <span>Added!</span>
+            </>
+          ) : (
+            <>
+              <ShoppingBag className="w-3.5 h-3.5" strokeWidth={1.9} />
+              <span>{product.stock === 0 ? 'Out of Stock' : 'Add to Cart'}</span>
+            </>
+          )}
+        </button>
       </div>
     </article>
   );
@@ -319,15 +349,16 @@ export function ProductCard({
 
 export function ProductCardSkeleton() {
   return (
-    <div className="bg-white dark:bg-[#1A142F] rounded-xl border border-[#ECE8F4] dark:border-[#2C224A] overflow-hidden animate-pulse">
-      <div className="aspect-[4/4.5] bg-[#F1EDF7] dark:bg-[#251E40]" />
-      <div className="p-3 sm:p-4 space-y-2">
-        <div className="h-2.5 w-14 bg-[#ECE7F5] dark:bg-[#2B234A] rounded" />
-        <div className="h-3.5 w-3/4 bg-[#E6E0F2] dark:bg-[#312854] rounded" />
+    <div className="bg-white dark:bg-[#1A142F] rounded-xl border border-[#ECE8F4] dark:border-[#2C224A] overflow-hidden">
+      <div className="aspect-[4/4.5] shimmer-skeleton" />
+      <div className="p-2.5 sm:p-3.5 space-y-2">
+        <div className="h-2.5 w-14 rounded shimmer-skeleton" />
+        <div className="h-3.5 w-4/5 rounded shimmer-skeleton" />
         <div className="flex items-center justify-between pt-2">
-          <div className="h-4 w-14 bg-[#E6E0F2] dark:bg-[#312854] rounded" />
-          <div className="w-8 h-8 rounded-full bg-[#E6E0F2] dark:bg-[#312854]" />
+          <div className="h-4 w-16 rounded shimmer-skeleton" />
+          <div className="hidden sm:block w-8 h-8 rounded-full shimmer-skeleton" />
         </div>
+        <div className="sm:hidden h-8 w-full rounded-lg shimmer-skeleton mt-1.5" />
       </div>
     </div>
   );

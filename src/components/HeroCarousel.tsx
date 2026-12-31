@@ -22,7 +22,7 @@ export function HeroCarousel({ banners, onShopCategory, onExploreAll }: HeroCaro
 
   if (banners.length === 0) {
     return (
-      <div className="h-[360px] lg:h-[420px] bg-[#EFEBF7] dark:bg-[#1D1635] animate-pulse rounded-2xl mx-4 lg:mx-7 mt-4" />
+      <div className="h-[210px] sm:h-[330px] lg:h-[385px] shimmer-skeleton rounded-xl sm:rounded-2xl mx-3 lg:mx-6 mt-3 sm:mt-4" />
     );
   }
 
